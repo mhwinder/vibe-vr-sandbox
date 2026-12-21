@@ -52,8 +52,18 @@ padded the cart.
 
 A maxmod sound bank with 79 slots and 2 songs (music by Delorean):
 
-- `module-0.mas`, `module-1.mas`: the two songs, in maxmod's own module format. Not playable as
-  they are; they need converting (to .it or .xm) or recording from an emulator.
+- **The two songs:** Delorean wrote them as 4-channel ProTracker MODs; maxmod packed them into
+  its own format (`.mas`). `tools/extract-rom.py` converts them back:
+  - `module-0.mod` / `module-0.ogg`: 1:38, one sample (the looping pad in slot 0), 12
+    patterns; it loops back to its 9th position.
+  - `module-1.mod` / `module-1.ogg`: 3:29, 22 samples, 26 patterns in 40 positions; it ends.
+  - The `.mod` files open in any tracker (OpenMPT, MilkyTracker) or player; the `.ogg` files are
+    renders of them (libopenmpt, 44.1 kHz) for the web and for listening.
+  - Every maxmod effect maps back to a ProTracker one. Two kinds (`E0x` filter, `E3x`
+    glissando) don't change the sound in modern players.
+  - Render again after changing the converter:
+    `openmpt123 --render --output-type wav --no-float module-N.mod`, then
+    `oggenc -q 5 module-N.mod.wav -o module-N.ogg`.
 - `*-instrument-8352hz-*.wav`: 8-bit samples at the tracker rate, the songs' instruments.
 - `*-sfx-*.wav`: 16-bit sound effects: 31–33 at 48 kHz, 65–70 at 44.1 kHz, 71–78 at 22 kHz.
   71–78 look like eight footstep variants. The bell and the scary sounds are among the rest;

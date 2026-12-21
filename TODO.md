@@ -75,8 +75,9 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       three files are already in).
 - [ ] **[Both]** Name the sound effects by ear (`original-assets/audio/`, the `sfx` files):
       which is the bell, which are the scary sounds, footsteps.
-- [ ] **[Claude]** Make Delorean's two songs playable: convert maxmod's `.mas` modules to
-      `.it`/`.xm`, or record them from an emulator.
+- [ ] **[You]** Listen to Delorean's two songs, converted back to MOD
+      (`original-assets/audio/module-0.ogg`, `module-1.ogg`), and say if anything sounds off
+      next to the DS (wrong notes, slides or volumes would point at the converter).
 - [ ] **[You]** The ~2011 JS prototype zip, to go in `maze-of-apocrypha/original-2011-js/`, and
       the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
 - [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,

@@ -14,6 +14,7 @@ What comes out:
   textures/title.png        the 128x128 title-text texture (4 greys)
   audio/NN-*.wav            every non-empty sample in the maxmod sound bank
   audio/module-N.mas        Delorean's two songs, in maxmod's own module format
+  audio/module-N.mod        the same songs converted back to 4-channel ProTracker MODs
   audio/samples.csv         index, format, rate, length, loop of every sample
   script-raw.txt            every text block, in the order it's stored
 """
@@ -65,12 +66,14 @@ def audio(b, out):
     nsamp, nmod = struct.unpack_from("<HH", b, SOUNDBANK)
     assert b[SOUNDBANK + 4:SOUNDBANK + 12] == b"*maxmod*"
     offs = struct.unpack_from("<%dI" % (nsamp + nmod), b, SOUNDBANK + 12)
-    rows = []
+    rows, bank, modules = [], {}, []
     for k, off in enumerate(offs):
         e = SOUNDBANK + off
         size = struct.unpack_from("<I", b, e)[0]
         if k >= nsamp:
-            open(f"{out}/module-{k - nsamp}.mas", "wb").write(b[e + 8:e + 8 + size])
+            mas = b[e + 8:e + 8 + size]
+            open(f"{out}/module-{k - nsamp}.mas", "wb").write(mas)
+            modules.append(mas)
             continue
         # mm_ds_sample: loop start and length in 32-bit words, format, repeat mode,
         # base rate (Hz * 1024 / 32768), pointer; then the sample data.
@@ -79,6 +82,8 @@ def audio(b, out):
         if nbytes < 64:  # empty instrument slots
             continue
         data = b[e + 24:e + 24 + nbytes]
+        if fmt == 0:
+            bank[k] = (data, lstart * 4 if rep == 1 else None, llen * 4)
         hz = rate * 32
         bits = 8 if fmt == 0 else 16
         if bits == 8:
@@ -93,7 +98,114 @@ def audio(b, out):
     with open(f"{out}/samples.csv", "w", newline="") as f:
         csv.writer(f).writerows([["index", "file", "bits", "hz", "frames", "seconds",
                                   "repeat", "loop_start_frame"]] + rows)
+    for n, mas in enumerate(modules):
+        open(f"{out}/module-{n}.mod", "wb").write(mas_to_mod(mas, bank, f"maze of apocrypha {n}"))
     return nsamp, nmod, len(rows)
+
+
+# --- maxmod .mas module -> ProTracker .mod -------------------------------------------
+# Both songs were 4-channel ProTracker MODs (maxmod's "old mode" flag) that mmutil
+# packed into maxmod's IT-like format; this undoes its conversion (CONV_XM_EFFECT).
+
+def mas_patterns(m, offsets):
+    pats = []
+    for p in offsets:
+        nrows, i, rows = m[p] + 1, p + 1, []
+        last = {}
+        for _ in range(nrows):
+            row = {}
+            while m[i]:
+                ch = (m[i] & 0x7F) - 1
+                L = last.setdefault(ch, {"mask": 0})
+                if m[i] & 0x80:
+                    i += 1; L["mask"] = m[i]
+                i += 1
+                mk, cell = L["mask"], {}
+                if mk & 1: L["note"] = m[i]; i += 1
+                if mk & 2: L["inst"] = m[i]; i += 1
+                if mk & 4: L["vol"] = m[i]; i += 1
+                if mk & 8: L["eff"] = (m[i], m[i + 1]); i += 2
+                for bit, key in ((16, "note"), (32, "inst"), (64, "vol"), (128, "eff")):
+                    if mk & bit: cell[key] = L[key]
+                row[ch] = cell
+            i += 1
+            rows.append(row)
+        pats.append(rows)
+    return pats
+
+
+S_TO_E = {0x0: 0x0, 0x1: 0x3, 0x2: 0x5, 0x3: 0x4, 0x4: 0x7, 0x8: 0x8,
+          0xB: 0x6, 0xC: 0xC, 0xD: 0xD, 0xE: 0xE}
+
+
+def mod_effect(fx, pm):
+    """maxmod/IT effect number and parameter -> ProTracker effect and parameter."""
+    hi, lo = pm >> 4, pm & 15
+    if fx == 1: return 0xF, pm                       # A: speed
+    if fx == 20: return 0xF, pm                      # T: tempo
+    if fx == 2: return 0xB, pm                       # B: position jump
+    if fx == 3: return 0xD, (pm // 10) * 16 + pm % 10  # C: pattern break (BCD in MOD)
+    if fx == 4:                                      # D: volume slide
+        if lo == 0xF and hi: return 0xE, 0xA0 | hi
+        if hi == 0xF and lo: return 0xE, 0xB0 | lo
+        return 0xA, pm
+    if fx == 5: return (0xE, 0x20 | lo) if hi == 0xF else (0x2, pm)  # E: porta down
+    if fx == 6: return (0xE, 0x10 | lo) if hi == 0xF else (0x1, pm)  # F: porta up
+    if fx == 7: return 0x3, pm                       # G: tone portamento
+    if fx == 8: return 0x4, pm                       # H: vibrato
+    if fx == 10: return 0x0, pm                      # J: arpeggio
+    if fx == 11: return 0x6, pm                      # K: vol slide + vibrato
+    if fx == 12: return 0x5, pm                      # L: vol slide + tone porta
+    if fx == 15: return 0x9, pm                      # O: sample offset
+    if fx == 17: return 0xE, 0x90 | lo               # Q: retrigger
+    if fx == 18: return 0x7, pm                      # R: tremolo
+    if fx == 19 and hi in S_TO_E: return 0xE, S_TO_E[hi] << 4 | lo  # S: extended
+    if fx == 24: return 0x8, pm                      # X: panning
+    if fx == 27: return 0xC, pm                      # MOD Cxx: set volume
+    raise ValueError(f"no MOD equivalent for maxmod effect {fx} {pm:#x}")
+
+
+def period(note):
+    # IT note 48 is ProTracker C-1 (period 856); 60 is C-2 (428) at 8363 Hz.
+    table = [856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453]
+    octave, semi = divmod(note - 48, 12)
+    p = table[semi]
+    return p >> octave if octave >= 0 else p << -octave
+
+
+def mas_to_mod(m, bank, title):
+    oc, ic, sc, pc = m[:4]
+    orders = list(m[76:76 + oc])
+    o = 276
+    soffs = struct.unpack_from("<%dI" % sc, m, o + 4 * ic)
+    poffs = struct.unpack_from("<%dI" % pc, m, o + 4 * ic + 4 * sc)
+    out = bytearray(title.encode()[:20].ljust(20, b"\0"))
+    datas = []
+    for k in range(31):
+        vol, _, _, _, _, _, _, _, msl = struct.unpack_from("<BBHBBBBHH", m, soffs[k]) if k < sc else (0,) * 9
+        data, lstart, llen = bank.get(msl, (b"", None, 0)) if k < sc else (b"", None, 0)
+        data = data[:len(data) & ~1]
+        if lstart is None:
+            ls, ll = 0, 1
+        else:
+            ls, ll = lstart // 2, llen // 2
+        out += bytes(22) + struct.pack(">HBBHH", len(data) // 2, 0, min(vol, 64), ls, ll)
+        datas.append(data)
+    out += bytes([oc, 127]) + bytes(orders + [0] * (128 - oc)) + b"M.K."
+    for rows in mas_patterns(m, poffs):
+        for r in range(64):
+            row = rows[r] if r < len(rows) else {}
+            for ch in range(4):
+                c = row.get(ch, {})
+                per = period(c["note"]) if "note" in c and c["note"] < 120 else 0
+                smp = c.get("inst", 0)
+                fx, pm = mod_effect(*c["eff"]) if "eff" in c else (0, 0)
+                if "vol" in c and fx == 0 and pm == 0:   # volume column (unused by these songs)
+                    fx, pm = 0xC, min(c["vol"], 64)
+                out += bytes([(smp & 0xF0) | (per >> 8), per & 0xFF, (smp & 0x0F) << 4 | fx, pm])
+    for d in datas:
+        out += d
+    return bytes(out)
 
 
 def script(b, path):
