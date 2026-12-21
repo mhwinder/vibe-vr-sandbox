@@ -1,7 +1,7 @@
 // Swamp Duck: build stamp and every tuning number in one place.
 // Bump BUILD on each change you want to test on the Quest.
 
-export const BUILD = '2026-12-18 · v0.2';
+export const BUILD = '2026-12-18 · v0.3';
 
 // World units are metres. The Regions demo worked in "units" over a 100-unit map; one of its
 // units is WS metres here, so its trees (about 3 units tall) come out about 15 m tall.

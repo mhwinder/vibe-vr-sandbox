@@ -9,7 +9,7 @@
 // Changes are applied nearest-first, a few per frame, so a fast dive doesn't stall a frame.
 import * as THREE from 'three';
 import { CHUNK, VIEW, TREE_MESH_DIST, DETAIL_DIST, DETAIL_FAR, DETAIL_FADE, CLOUD_CELL, CLOUD_VIEW, MAX_CHUNK_OPS, SWAMP } from './config.js';
-import { INST, KINDS, DETAIL_KINDS, createSwampGen } from './swampgen.js';
+import { INST, KINDS, DETAIL_KINDS, QUARTERS, createSwampGen } from './swampgen.js';
 import { makeGeoms } from './geoms.js';
 import { makeKindMaterials } from './materials.js';
 import { InstancePool } from './pools.js';
@@ -38,9 +38,11 @@ export class World {
       bushes: P('bushes', G.bushBlob, { wob: 1, wind: 1, season: 'bush', fade: DFADE, far: FAR }, 512, 64),
       cattails: P('cattails', G.cattail, { wind: 1, season: 'bush', fade: DFADE, far: FAR }, 256, 32),
       lilies: P('lilies', G.lily, { season: 'bush', fade: DFADE, far: FAR }, 256, 48, false),
-      bushesFar: P('bushesFar', G.bushBlob, { wob: 1, wind: 1, season: 'bush', fade: DFADE_FAR, far: FAR }, 512, 128),
-      cattailsFar: P('cattailsFar', G.cattail, { wind: 1, season: 'bush', fade: DFADE_FAR, far: FAR }, 256, 64),
-      liliesFar: P('liliesFar', G.lily, { season: 'bush', fade: DFADE_FAR, far: FAR }, 256, 96, false),
+      // the far half draws no reflection: it would fade at 210 m anyway, and the near half's
+      // reflections fill the water you look into
+      bushesFar: P('bushesFar', G.bushBlob, { wob: 1, wind: 1, season: 'bush', fade: DFADE_FAR, far: FAR }, 128, 512, false),
+      cattailsFar: P('cattailsFar', G.cattail, { wind: 1, season: 'bush', fade: DFADE_FAR, far: FAR }, 64, 256, false),
+      liliesFar: P('liliesFar', G.lily, { season: 'bush', fade: DFADE_FAR, far: FAR }, 64, 384, false),
       dead0: P('dead0', G.dead0, { wind: 1, far: FAR }, 32, 128),
       dead1: P('dead1', G.dead1, { wind: 1, far: FAR }, 32, 128),
       towers: P('towers', G.tower, { far: FAR }, 4, 64),
@@ -118,10 +120,11 @@ export class World {
 
   inFlight() { let n = 0; for (const w of this.workers) n += w.busy; return n; }
 
-  /** Nearest point of a chunk's box (0..top high) to p. */
-  static boxDist(c, p, top) {
-    const x0 = c.ci * CHUNK, z0 = c.cj * CHUNK;
-    const dx = Math.max(x0 - p.x, 0, p.x - (x0 + CHUNK)), dz = Math.max(z0 - p.z, 0, p.z - (z0 + CHUNK));
+  /** Nearest point of a chunk's box (0..top high) to p; give q (0-3) for one quarter of it. */
+  static boxDist(c, p, top, q) {
+    const s = q === undefined ? CHUNK : CHUNK / 2;
+    const x0 = c.ci * CHUNK + (q & 1 ? s : 0), z0 = c.cj * CHUNK + (q & 2 ? s : 0);
+    const dx = Math.max(x0 - p.x, 0, p.x - (x0 + s)), dz = Math.max(z0 - p.z, 0, p.z - (z0 + s));
     const dy = Math.max(0, p.y - top);
     return { xz: Math.hypot(dx, dz), d: Math.hypot(dx, dz, dy) };
   }
@@ -140,7 +143,7 @@ export class World {
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
       const ci = ci0 + a, cj = cj0 + b, key = ci + ',' + cj;
       if (this.chunks.has(key)) continue;
-      const c = { ci, cj, key, state: 'want', arrays: null, h: {}, lod: { tree: null, detail: false, far: false, base: false } };
+      const c = { ci, cj, key, state: 'want', arrays: null, h: {}, lod: { tree: null, detail: false, far: [false, false, false, false], base: false } };
       if (World.boxDist(c, pos, 0).xz < VIEW) this.chunks.set(key, c);
     }
     // request: nearest to "ahead" first, a few in flight per worker
@@ -159,17 +162,18 @@ export class World {
       const dTree = World.boxDist(c, pos, 25), dDet = World.boxDist(c, pos, 6);
       if (dTree.xz > VIEW + 64) { this.unload(c); continue; }
       if (c.state !== 'ready') continue;
-      const want = { tree: dTree.d < TREE_MESH_DIST ? 'mesh' : 'bb', detail: dDet.d < DETAIL_DIST, far: dDet.d < DETAIL_FAR, base: true };
+      const far = dDet.d < DETAIL_FAR ? QUARTERS.map(q => World.boxDist(c, pos, 6, q).d < DETAIL_FAR) : [false, false, false, false];
+      const want = { tree: dTree.d < TREE_MESH_DIST ? 'mesh' : 'bb', detail: dDet.d < DETAIL_DIST, far, base: true };
       if (this.needs(c, want)) todo.push({ c, want, d: dTree.d });
     }
     // Dropping detail is cheap and frees work, so do all of those first (well, up to 16);
     // then add detail nearest-first, a few per frame.
-    const down = t => (t.c.lod.detail && !t.want.detail) || (t.c.lod.far && !t.want.far) || (t.c.lod.tree === 'mesh' && t.want.tree === 'bb');
+    const down = t => (t.c.lod.detail && !t.want.detail) || t.c.lod.far.some((f, q) => f && !t.want.far[q]) || (t.c.lod.tree === 'mesh' && t.want.tree === 'bb');
     let downs = 0;
     for (const t of todo) {
       if (!t.c.lod.base || !down(t) || downs++ >= 16) continue;
       const l = t.c.lod;
-      this.apply(t.c, { base: true, detail: l.detail && t.want.detail, far: l.far && t.want.far, tree: l.tree === 'mesh' && t.want.tree === 'bb' ? 'bb' : l.tree });
+      this.apply(t.c, { base: true, detail: l.detail && t.want.detail, far: l.far.map((f, q) => f && t.want.far[q]), tree: l.tree === 'mesh' && t.want.tree === 'bb' ? 'bb' : l.tree });
       t.done = !this.needs(t.c, t.want);
     }
     todo.sort((p, q) => p.d - q.d);
@@ -184,7 +188,7 @@ export class World {
     this.stats.pending = pending + todo.length - Math.min(todo.length, MAX_CHUNK_OPS);
   }
 
-  needs(c, want) { return want.tree !== c.lod.tree || want.detail !== c.lod.detail || want.far !== c.lod.far || !c.lod.base; }
+  needs(c, want) { return want.tree !== c.lod.tree || want.detail !== c.lod.detail || want.far.some((f, q) => f !== c.lod.far[q]) || !c.lod.base; }
 
   apply(c, want) {
     const A = c.arrays, P = this.pools, h = c.h;
@@ -198,21 +202,29 @@ export class World {
       h.trees = h.treePool.alloc(A.trees);
       c.lod.tree = want.tree;
     }
-    for (const [tier, suffix] of [['detail', ''], ['far', 'Far']]) {
-      if (want[tier] === c.lod[tier]) continue;
-      for (const b of DETAIL_KINDS) {
-        const k = b + suffix;
-        if (want[tier]) h[k] = P[k].alloc(A[k]);
+    if (want.detail !== c.lod.detail) {
+      for (const k of DETAIL_KINDS) {
+        if (want.detail) h[k] = P[k].alloc(A[k]);
         else { P[k].release(h[k]); h[k] = null; }
       }
-      c.lod[tier] = want[tier];
+      c.lod.detail = want.detail;
     }
+    for (const q of QUARTERS) {
+      if (want.far[q] === c.lod.far[q]) continue;
+      for (const b of DETAIL_KINDS) {
+        const k = b + 'Far' + q, pool = P[b + 'Far'];
+        if (want.far[q]) h[k] = pool.alloc(A[k]);
+        else { pool.release(h[k]); h[k] = null; }
+      }
+    }
+    c.lod.far = want.far.slice();
   }
 
   unload(c) {
     const h = c.h, P = this.pools;
     if (h.trees) h.treePool.release(h.trees);
-    for (const k of ['dead0', 'dead1', 'towers', ...DETAIL_KINDS, ...DETAIL_KINDS.map(b => b + 'Far')]) if (h[k]) P[k].release(h[k]);
+    for (const k of ['dead0', 'dead1', 'towers', ...DETAIL_KINDS]) if (h[k]) P[k].release(h[k]);
+    for (const b of DETAIL_KINDS) for (const q of QUARTERS) if (h[b + 'Far' + q]) P[b + 'Far'].release(h[b + 'Far' + q]);
     c.h = {};
     this.chunks.delete(c.key);
   }

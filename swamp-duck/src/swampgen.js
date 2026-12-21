@@ -20,8 +20,10 @@ import { mulberry32, hashU, clamp, lerp, smoothstep, makePerlin, fbm, boxBlur } 
 import { SWAMP, CHUNK, GRID, WS } from './config.js';
 
 export const INST = 16; // floats per instance: pos3 scale3 | rotY tilt seed pheno | jitter spin | r g b mode
-export const KINDS = ['trees', 'bushes', 'cattails', 'lilies', 'dead0', 'dead1', 'towers', 'bushesFar', 'cattailsFar', 'liliesFar'];
 export const DETAIL_KINDS = ['bushes', 'cattails', 'lilies'];   // each also has a ...Far half
+export const QUARTERS = [0, 1, 2, 3];                         // the far half comes in chunk quarters
+export const KINDS = ['trees', 'bushes', 'cattails', 'lilies', 'dead0', 'dead1', 'towers',
+  ...DETAIL_KINDS.flatMap(b => QUARTERS.map(q => b + 'Far' + q))];
 
 const N = CHUNK / GRID;   // cells per chunk side
 const A = 20;             // apron cells: bandSmooth×2 + isoRadius + smoothing, rounded up
@@ -213,11 +215,18 @@ export function createSwampGen(seed = SWAMP.seed, over = {}) {
     for (const t of towers) if (t.own) push('towers', t.x, -0.1 * WS, t.z, ts, ts, ts, t.ang, 0, 0, 0.5, 0.5, 0, 1, 1, 1, 1);
 
     // Small things split in two alternating halves: one is drawn near only, the other out to
-    // twice the distance, so distant reed beds still read as reed beds at half the cost.
+    // twice the distance, so distant reed beds still read as reed beds at half the cost. The
+    // far half is cut into the chunk's four quarters, so it loads in 64 m pieces: a whole
+    // chunk loading for one near corner kept far too much out past the fade.
+    const half = CHUNK / 2, xm = ci * CHUNK + half, zm = cj * CHUNK + half;
     for (const k of DETAIL_KINDS) {
-      const all = out[k], near = [], far = [];
-      for (let i = 0, n = 0; i < all.length; i += INST, n++) (n & 1 ? far : near).push(...all.slice(i, i + INST));
-      out[k] = near; out[k + 'Far'] = far;
+      const all = out[k], near = [], far = QUARTERS.map(() => []);
+      for (let i = 0, n = 0; i < all.length; i += INST, n++) {
+        const dst = n & 1 ? far[(all[i] >= xm ? 1 : 0) + (all[i + 2] >= zm ? 2 : 0)] : near;
+        for (let j = 0; j < INST; j++) dst.push(all[i + j]);
+      }
+      out[k] = near;
+      for (const q of QUARTERS) out[k + 'Far' + q] = far[q];
     }
     const arrays = {};
     for (const k of KINDS) arrays[k] = new Float32Array(out[k]);

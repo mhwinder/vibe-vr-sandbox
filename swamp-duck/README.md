@@ -51,7 +51,9 @@ pixelation pass, the minimap and the slider panel.
   second eye.
 - **Level of detail.** Trees are blobs within 220 m and two-triangle billboards beyond.
   Reeds, cattails and lilies come in two alternating halves: one is loaded within 150 m,
-  the other out to 300 m, so distant shores keep their reed beds at half density. Both
+  the other out to 300 m, so distant shores keep their reed beds at half density. The far
+  half loads in 64 m quarter-chunks and has no reflection (the near half's reflections fill
+  the water close by). Both
   shrink away before their edge, so nothing pops. Haze hides the edge at 640 m. Clouds go out to 1.5 km.
 - **Clouds.** Clusters of flat-bottomed blobs at 30–180 m, in cloudy and clear patches,
   drifting slowly. Fly into one and the view whites out.
