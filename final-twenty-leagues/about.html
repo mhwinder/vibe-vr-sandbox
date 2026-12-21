@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Final Twenty Leagues VR</title>
+  <meta name="description" content="A choose-your-path roguelike made for a smartwatch, brought into VR. Walk the final twenty leagues to the boss, one map choice, encounter and fight at a time." />
+  <!-- chery-winder.com look: its stylesheet and animated background, from its Pages copy -->
+  <link rel="stylesheet" href="https://mhwinder.github.io/chery-winder.com/site_style.css" />
+  <link rel="stylesheet" href="../shared/sandbox.css" />
+  <script src="https://mhwinder.github.io/chery-winder.com/javascript/animated_bg.js"></script>
+</head>
+<body style="background: linear-gradient(to top right, #FF4444 0%, #7733ff 100%);" onload="init()">
+  <div class="body_div" data-vr="about">
+    <p class="nav"><a href="../" data-vr="back">← Back to hub</a></p>
+
+    <h1 class="my_text" data-vr="title">Final Twenty Leagues VR</h1>
+    <p class="my_text tagline" data-vr="tagline">A choose-your-path roguelike made for a smartwatch, brought into VR. Walk the final twenty leagues to the boss, one map choice, encounter and fight at a time.</p>
+
+    <img class="hero" data-vr="hero" src="docs/hero.jpg" alt="Three round watch screens from Final Twenty Leagues: the map, the title menu and a fight with a giant crab" />
+
+    <a class="launch" data-vr="launch" href="./">LAUNCH</a>
+
+    <section class="my_text" data-vr="gallery">
+      <h2>Screenshots</h2>
+      <div class="gallery">
+        <figure><img src="docs/map.jpg" alt="The map: two paths, Road and Watchtower, with 17.8 leagues left" /><figcaption>The map: pick a path (watch)</figcaption></figure>
+        <figure><img src="docs/encounter.jpg" alt="An encounter: a pilgrim rubbing sore feet, with two choices" /><figcaption>An encounter (watch)</figcaption></figure>
+        <figure><img src="docs/battle.jpg" alt="A fight with a giant crab: RUN, ARM, WIT and HEX buttons" /><figcaption>A fight: ARM, WIT or HEX? (watch)</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="my_text" data-vr="description">
+      <h2>About</h2>
+      <p><b>Not built yet.</b> This is the project page; the VR game comes next. The pictures
+        are from the watch version.</p>
+      <p>Final Twenty Leagues started as a Godot game jam entry and became a game for Garmin
+        watches: a choose-your-own-adventure roguelike for your wrist. You walk the final twenty
+        leagues to the boss. Each step you pick a path on the map, then something happens: a
+        pilgrim with sore feet, a chest, a crab. Fights are a guessing game you learn to win:
+        every move the monster makes has a tell, and one of ARM, WIT or HEX is the answer.</p>
+      <p>The whole game is data: every encounter, monster and place is a small JSON file, read
+        by the watch at run time. The VR version will read the same files, so the two games
+        stay in step as the watch game grows.</p>
+      <p>Yes, a game built for a 390-pixel round screen, blown up to fill a headset, is
+        gratuitous. That's the point of a sandbox.</p>
+    </section>
+
+    <section class="my_text" data-vr="controls">
+      <h2>Controls</h2>
+      <h3>VR (to be decided)</h3>
+      <table>
+        <tr><td>Trigger</td><td>Pick a path, a choice or a move</td></tr>
+      </table>
+      <h3>Desktop (to be decided)</h3>
+      <table>
+        <tr><td>Mouse</td><td>Pick a path, a choice or a move</td></tr>
+      </table>
+    </section>
+
+    <section class="my_text" data-vr="requirements">
+      <h2>Requirements</h2>
+      <ul>
+        <li>Meta Quest 3 (Meta Quest Browser), seated or standing</li>
+        <li>Desktop: a mouse</li>
+      </ul>
+    </section>
+
+    <p class="my_text build" data-vr="build">Build <span id="build">2026-12-21 · v0.0</span> · <a href="https://github.com/mhwinder/vibe-vr-sandbox/tree/main/final-twenty-leagues">Source on GitHub</a></p>
+  </div>
+  <script type="module">
+    // Keep the stamp in step with the game's own BUILD.
+    import { BUILD } from './src/config.js';
+    document.getElementById('build').textContent = BUILD;
+  </script>
+</body>
+</html>

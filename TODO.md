@@ -88,6 +88,17 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       Desktop and VR as equals from the start, with flashlight + notebook in VR hands.
       Replace the mock-up pictures with real screenshots.
 
+## Final Twenty Leagues VR
+
+- [ ] **[You]** Choose how the game data gets here. The watch repo is private, so this
+      public Pages site can't fetch from it. Options: make that repo public and turn on its
+      Pages (its files then come from the same site as the sandbox); or keep it private and
+      copy `data/` (or one bundled JSON) into `final-twenty-leagues/data/` here, by hand or by
+      a GitHub Action. Either way the art and writing become public (they're CC BY-NC already).
+- [ ] **[Both]** Pitch and pick what the VR version looks like (a giant watch face? the map
+      as a table? the vistas around you?) and the controls.
+- [ ] **[Claude]** Build it. Replace the watch screenshots with VR ones.
+
 ## Later
 
 - [ ] **[Both]** `data-vr` hints on chery-winder pages, only where the engine's guessing is
