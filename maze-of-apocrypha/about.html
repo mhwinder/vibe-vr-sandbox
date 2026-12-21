@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maze of Apocrypha</title>
+  <meta name="description" content="A first-person maze that builds itself around you and forgets itself behind you. A remake of a 2010 Nintendo DS homebrew game." />
+  <!-- chery-winder.com look: its stylesheet and animated background, from its Pages copy -->
+  <link rel="stylesheet" href="https://mhwinder.github.io/chery-winder.com/site_style.css" />
+  <link rel="stylesheet" href="../shared/sandbox.css" />
+  <script src="https://mhwinder.github.io/chery-winder.com/javascript/animated_bg.js"></script>
+</head>
+<body style="background: linear-gradient(to top right, #FF4444 0%, #7733ff 100%);" onload="init()">
+  <div class="body_div" data-vr="about">
+    <p class="nav"><a href="../" data-vr="back">← Back to hub</a></p>
+
+    <h1 class="my_text" data-vr="title">Maze of Apocrypha</h1>
+    <p class="my_text tagline" data-vr="tagline">A first-person maze that builds itself around you and forgets itself behind you. A remake of a 2010 Nintendo DS homebrew game.</p>
+
+    <img class="hero" data-vr="hero" src="docs/hero.jpg" alt="A narrow lantern-lit stone corridor; at the T junction ahead, a pale ghost" />
+
+    <a class="launch" data-vr="launch" href="./">LAUNCH</a>
+
+    <section class="my_text" data-vr="gallery">
+      <h2>Screenshots</h2>
+      <div class="gallery">
+        <figure><img src="docs/hero.jpg" alt="A ghost at a T junction at the end of a stone corridor" /><figcaption>The ghost at the T (mock-up)</figcaption></figure>
+        <figure><img src="docs/dead.jpg" alt="A stone corridor ending in a dead end" /><figcaption>The first dead end (mock-up)</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="my_text" data-vr="description">
+      <h2>About</h2>
+      <p><b>Not built yet.</b> This is the project page; the game itself is next. The pictures
+        are mock-ups of the look.</p>
+      <p>Maze of Apocrypha was a Nintendo DS homebrew game, made in 2010 with libnds and
+        devkitPro, that took first place in the Drunken Coders Winter 2010 coding compo. You
+        stand at the centre of a small grid of tiles, and every step builds the maze around you.
+        The maze doesn't exist behind you. Walk in from outside, reach a dead end, turn around:
+        you know you made zero turns, so the way out should be straight back. It isn't.</p>
+      <p>Progress isn't about finding your way. Things happen to you instead: a bell behind
+        you, a ghost crossing a junction, a room whose every exit leads back into itself, a
+        corridor you can only walk while the light is on. Each one breaks something you assume
+        about mazes.</p>
+      <p>This remake keeps the feel and drops the barrier to entry: no emulator, just a web
+        page, on a desktop or in a Meta Quest 3. The DS only let you walk forward and turn in
+        90° steps; here you can look anywhere and walk any way, and the maze has to work out
+        what you can see before it changes.</p>
+      <p><a href="https://www.youtube.com/results?search_query=Maze+of+Apocrypha+DS+Homebrew+GugloPWN">Watch the DS original on YouTube</a> ·
+        <a href="https://gamebrew.org/wiki/Maze_of_Apocrypha">GameBrew page</a> ·
+        <a href="https://github.com/mhwinder/vibe-vr-sandbox/blob/main/maze-of-apocrypha/DESIGN.md">Design notes</a></p>
+    </section>
+
+    <section class="my_text" data-vr="controls">
+      <h2>Controls</h2>
+      <h3>VR (planned)</h3>
+      <table>
+        <tr><td>Head</td><td>Look</td></tr>
+        <tr><td>Left stick</td><td>Walk</td></tr>
+        <tr><td>Right stick</td><td>Turn (snap or smooth)</td></tr>
+        <tr><td>Trigger, or touch the wall</td><td>The touch</td></tr>
+      </table>
+      <h3>Desktop (planned)</h3>
+      <table>
+        <tr><td>W A S D</td><td>Walk</td></tr>
+        <tr><td>Mouse</td><td>Look</td></tr>
+        <tr><td>Click</td><td>The touch (on the wall in the crosshair)</td></tr>
+      </table>
+    </section>
+
+    <section class="my_text" data-vr="requirements">
+      <h2>Requirements</h2>
+      <ul>
+        <li>Meta Quest 3 (Meta Quest Browser), standing or seated. Headphones help</li>
+        <li>Desktop: keyboard and mouse, headphones for the sound</li>
+      </ul>
+    </section>
+
+    <p class="my_text build" data-vr="build">Build <span id="build">2026-12-21 · v0.0</span> · <a href="https://github.com/mhwinder/vibe-vr-sandbox/tree/main/maze-of-apocrypha">Source on GitHub</a></p>
+  </div>
+  <script type="module">
+    // Keep the stamp in step with the game's own BUILD.
+    import { BUILD } from './src/config.js';
+    document.getElementById('build').textContent = BUILD;
+  </script>
+</body>
+</html>

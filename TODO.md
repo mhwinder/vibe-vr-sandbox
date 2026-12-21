@@ -69,6 +69,17 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 - [ ] **[You]** Memory: browse 20+ pages back and forth and watch for slowdown.
 - [ ] **[You]** Frame rate in each environment.
 
+## Maze of Apocrypha
+
+- [ ] **[You]** The exact YouTube URL of the DS video. The pages link a YouTube search for now
+      (GameBrew lists the video but its page couldn't be fetched from here).
+- [ ] **[You]** The ~2011 JS prototype zip, to go in `maze-of-apocrypha/original-2011-js/`, and
+      the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
+- [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,
+      walking toward an unseen end, VR scale, where progress leads, first gimmicks).
+- [ ] **[Claude]** Build it: the walk-in opening and the generator first, then the bell and ghost.
+      Replace the mock-up pictures with real screenshots.
+
 ## Later
 
 - [ ] **[Both]** `data-vr` hints on chery-winder pages, only where the engine's guessing is
