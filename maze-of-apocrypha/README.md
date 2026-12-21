@@ -4,7 +4,7 @@ A feel-first remake of a 2010 Nintendo DS homebrew game: a first-person maze tha
 around you as you walk and forgets itself behind you. For **Meta Quest 3** (head look + stick)
 and desktop (WASD + mouse look).
 
-![Mock-up: a ghost at a T junction](docs/hero.jpg)
+![The DS original's title screen](docs/ds-title.jpg)
 
 One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
 [`about.html`](about.html). **Status:** project page only; the game isn't built yet.
@@ -29,7 +29,8 @@ One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
 index.html        the game (a placeholder for now), with its own ENTER VR
 src/config.js     tuning numbers and BUILD
 about.html        intro page for the hub
-docs/             pictures (hero.jpg, dead.jpg are mock-ups rendered in three.js)
+docs/             pictures: ds-title.png is the DS top screen (from GameBrew's screenshot),
+                  ds-title.jpg the same at 16:9; hero.jpg, dead.jpg are three.js mock-ups
 DESIGN.md         design notes
 notes/            the 2011 code review
 ```

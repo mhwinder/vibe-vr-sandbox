@@ -74,8 +74,6 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 - [ ] **[You]** The original texture sheet and audio, extracted from the ROM, for
       `maze-of-apocrypha/original-assets/`.
 - [ ] **[You]** The original script: narration for each gimmick and its escalating hints.
-- [ ] **[You]** The GameBrew hero picture (top half, the title) for the intro page, if it can't
-      be fetched from here: save it from https://gamebrew.org/wiki/Maze_of_Apocrypha and send it.
 - [ ] **[You]** The ~2011 JS prototype zip, to go in `maze-of-apocrypha/original-2011-js/`, and
       the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
 - [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,
