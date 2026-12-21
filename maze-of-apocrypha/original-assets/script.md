@@ -10,7 +10,7 @@ one that says outright what to do (the release README: "there are 3 hints per pu
 final hint outright telling you what to do").
 
 Which section each passage belongs to is worked out from the stored order and the walkthrough;
-the three "shadow" lines in section 9 are the least certain.
+the three "shadow" lines are respawn messages (see section 9).
 
 ---
 
@@ -128,12 +128,15 @@ the exit on the same side as the monster. In the dark, five monsters come at you
 the light and the chest, wait for it to open, then go to the light. Get too close to the
 monster and you're back at the start of the red section.*
 
-These three lines are stored apart from the rest, next to "Press Start" and "The End", so
-they may be messages rather than a story and hints. A guess at where they go:
+These three lines are the **respawn messages**. Getting munched by the monster in the later
+stages sends you back, and one of them scrolls in after you respawn. They were taped in late in
+the jam, outside the main dialogue code, which is why they're stored apart, next to "Press
+Start" and "The End". (A fan translation of the game, made by patching the text, missed these
+three.)
 
-- The shadow hungers. *(the monster approaching?)*
-- The shadow will protect the way. *(take the exit on the monster's side?)*
-- The shadows will not allow you to pass. *(caught: back to the start of the red section?)*
+- The shadow hungers.
+- The shadow will protect the way.
+- The shadows will not allow you to pass.
 
 ## The end
 

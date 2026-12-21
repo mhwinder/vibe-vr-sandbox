@@ -71,9 +71,8 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 
 ## Maze of Apocrypha
 
-- [ ] **[You]** The original jam zip, to go in `maze-of-apocrypha/original-release/`. (The ROM
-      and walkthrough are in; the release README is held back for now because it has your
-      email address in it.)
+- [ ] **[You]** The original jam zip, to go in `maze-of-apocrypha/original-release/` (its
+      three files are already in).
 - [ ] **[Both]** Name the sound effects by ear (`original-assets/audio/`, the `sfx` files):
       which is the bell, which are the scary sounds, footsteps.
 - [ ] **[Claude]** Make Delorean's two songs playable: convert maxmod's `.mas` modules to

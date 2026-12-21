@@ -20,10 +20,33 @@ textures; the bottom half has their names written in it.
 | monster | wall | tree | snow-flakes |
 | ceiling | floor | treasure | snow |
 
-So the sheet held **eight** textures. The **title text** is a separate 128×128 texture in four
-greys (`title.png`), drawn over the 3D corridor on the title screen. The "monster" is the
+So the sheet held **eight** textures. The game loads it as a **256×128** texture
+(`GL_RGB256`, colour 0 transparent), so only the top half reached video memory; the labelled
+bottom half stayed in main memory, unused. The **title text** is a separate 128×128, 16-colour
+texture (four greys used), drawn over the 3D corridor on the title screen. The "monster" is the
 shadow shape: the ghost you chase and the red section's monster. The treasure chest was built in
-code and uses the one wood texture.
+code and uses the one wood texture. The red death filter was the snow texture, tinted red.
+
+## Memory
+
+The whole ARM9 program, 2.3 MB, is loaded into the DS's 4 MB of main memory at boot, and the
+assets built into it come along:
+
+| Part | Size |
+|---|---|
+| Code and libraries | ~220 KB |
+| Texture sheet, its palette, the title texture | 73 KB (32 KB of it the unused labels) |
+| Sound bank | **2,042 KB** |
+| of which: 16-bit sound effects at 48 kHz (3) | 699 KB |
+| 16-bit sound effects at 44.1 kHz (6) | 909 KB |
+| 16-bit footsteps at 22 kHz (8) | 95 KB |
+| the songs' 8-bit instruments (26) | 331 KB |
+
+So the memory that ran out was most likely main memory, not video memory: textures used about
+40 KB of video memory, while the sound bank took half of main memory before the game allocated
+anything. Nine sound effects at CD quality or better are 1.6 MB; at 8-bit 22 kHz they'd have
+been about 200 KB. The models in the ROM's file system (164 KB) were never loaded, so they only
+padded the cart.
 
 ## Sounds (`audio/`)
 
@@ -45,7 +68,8 @@ The other 38 slots are empty placeholders.
   to the walkthrough.
 - `script-raw.txt`: the same text as stored in the ROM.
 
-## Not used
+## Models (`models/`)
 
-The ROM's small file system holds three Quake 2 models (`deco02.md2`, `demo0102.md2`,
-`test.md2`) left over from other projects (a skater, a warehouse); they weren't extracted.
+The ROM's small file system holds three Quake 2 models from "project vandal", a skater game:
+an animated skater (99 frames, no texture), a warehouse ledge and a prop. The game never loads
+them. See [models/README.md](models/README.md).

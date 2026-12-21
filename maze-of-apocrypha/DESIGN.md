@@ -168,6 +168,16 @@ Each gimmick runs in stages: **setup → reveal → lead → trap → payoff**. 
     section (hide from the monster in a cubby, choose the exit on its side, open the chest, walk
     to the light while something attacks you). That last one, and the snow, aren't in the
     gimmick list at the top of these notes.
+  - **The respawn messages already exist.** "The shadow hungers." / "The shadow will protect
+    the way." / "The shadows will not allow you to pass." scrolled in after the monster got you
+    in the later stages. They're natural lines for the moment you wake as someone new.
+  - **The red death filter was the snow texture tinted red,** reused because memory ran out.
+    It was main memory: the sound bank alone was 2 MB of the DS's 4 MB (see
+    `original-assets/README.md`). The web version has no such limit, but the look is worth
+    keeping in classic mode.
+  - **The skater from "project vandal"** turned up in the ROM: 99 frames of animation, no
+    texture (`original-assets/models/`). A hooded walker with an idle, a glide and a kick could
+    be one of the people in the Maze, or the shadow's shape in a new form.
 
 ### The light and the text (proposals for the 2026-12-21 decisions)
 
