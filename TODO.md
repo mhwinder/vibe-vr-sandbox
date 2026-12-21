@@ -90,11 +90,17 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 
 ## Final Twenty Leagues VR
 
-- [ ] **[You]** Choose how the game data gets here. The watch repo is private, so this
-      public Pages site can't fetch from it. Options: make that repo public and turn on its
-      Pages (its files then come from the same site as the sandbox); or keep it private and
-      copy `data/` (or one bundled JSON) into `final-twenty-leagues/data/` here, by hand or by
-      a GitHub Action. Either way the art and writing become public (they're CC BY-NC already).
+On hold until the watch game is open source and in the Connect IQ store, which makes its repo
+(`mhwinder/final-twenty-leagues`) public.
+
+- [ ] **[You]** Make the watch repo public (at the store release).
+- [ ] **[Both]** Pick where the data loads from. Public is enough: raw.githubusercontent.com
+      serves its files to any site, and can be pinned to the release tag so VR plays the store
+      version. Turning on Pages for the watch repo is optional: it puts the files on the same
+      site as the sandbox (add an empty `.nojekyll` so Jekyll leaves the files alone).
+      No file list is needed: the data links by id (`track/main.json` names the start
+      encounter, start biomes and bosses; each biome lists its `pool` and `nextbiome`), so
+      the engine loads `data/<kind>/<id>.json` as it needs it.
 - [ ] **[Both]** Pitch and pick what the VR version looks like (a giant watch face? the map
       as a table? the vistas around you?) and the controls.
 - [ ] **[Claude]** Build it. Replace the watch screenshots with VR ones.
