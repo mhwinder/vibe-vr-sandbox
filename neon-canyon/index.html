@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>NEON CANYON</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%230a0610%22/%3E%3Ccircle cx=%228%22 cy=%229%22 r=%225%22 fill=%22%23ff2bd6%22/%3E%3Cpath d=%22M0 10h4l1 6H0zM16 10h-4l-1 6h5z%22 fill=%22%23333%22/%3E%3C/svg%3E" />
+  <meta name="description" content="An endless neon runner down a windswept black canyon over a cyber ocean. Strafe, jump, grab crystals. Made for Meta Quest 3." />
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #1d0f24; overflow: hidden; color: #f4e8ff;
+      font-family: ui-monospace, Menlo, Consolas, "Roboto Mono", monospace; }
+    #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10;
+      background: radial-gradient(ellipse at 50% 60%, rgba(255,43,214,0.12), rgba(8,4,14,0.75) 75%); }
+    #overlay.hidden { display: none; }
+    .card { text-align: center; padding: 34px 44px; max-width: 700px; background: rgba(10, 6, 16, 0.9);
+      border: 1px solid #ff2bd6; border-radius: 6px; box-shadow: 0 0 40px rgba(255,43,214,0.35), inset 0 0 30px rgba(0,240,255,0.08); }
+    h1 { margin: 0; font-size: 56px; letter-spacing: 0.14em; color: #00f0ff; font-weight: 700;
+      text-shadow: 0 0 12px rgba(0,240,255,0.7), 0 0 30px rgba(255,43,214,0.5); }
+    .tag { margin: 8px 0 26px; letter-spacing: 0.2em; color: #ff8a1a; font-size: 13px; }
+    button { font: inherit; font-size: 20px; letter-spacing: 0.15em; padding: 14px 30px; margin: 6px; cursor: pointer;
+      color: #fff; background: #7a1466; border: 1px solid #ff2bd6; border-radius: 4px; }
+    button:hover:not(:disabled) { background: #a01d88; }
+    button.alt { background: #10202a; border-color: #00a8c0; font-size: 15px; }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+    #xr-status { margin-top: 14px; font-size: 12px; color: #b9a8c8; }
+    .opts { margin-top: 14px; font-size: 13px; color: #d8c8e8; }
+    .opts label { margin: 0 10px; cursor: pointer; }
+    .keys { margin-top: 20px; text-align: left; font-size: 12px; line-height: 1.75; color: #d0c4dc; columns: 2; column-gap: 26px; }
+    .keys b { color: #00f0ff; font-weight: normal; }
+    .back { display: inline-block; margin-top: 20px; font-size: 13px; color: #ff2bd6; text-decoration: none; }
+    .back:hover { text-decoration: underline; }
+    #build { position: fixed; right: 10px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,0.35); z-index: 11; }
+    #hud { position: fixed; left: 12px; top: 10px; font-size: 15px; color: #fff; white-space: pre; z-index: 5; display: none;
+      text-shadow: 0 0 6px rgba(0,240,255,0.8), 0 1px 2px #000; letter-spacing: 0.06em; }
+    body.playing #hud { display: block; }
+    #banner { position: fixed; left: 0; right: 0; top: 22%; text-align: center; font-size: 34px; letter-spacing: 0.22em; z-index: 6;
+      color: #ff2bd6; text-shadow: 0 0 14px rgba(255,43,214,0.9); opacity: 0; pointer-events: none; }
+    #banner.show { animation: banner 3s ease-out forwards; }
+    @keyframes banner { 0% { opacity: 0; transform: scale(1.2); } 10% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+    #center { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); text-align: center; font-size: 22px; z-index: 6;
+      line-height: 1.6; text-shadow: 0 0 10px rgba(255,43,214,0.8), 0 1px 2px #000; pointer-events: none; }
+    #center b { font-size: 40px; color: #00f0ff; letter-spacing: 0.12em; }
+    #center .small { font-size: 14px; color: #d0c4dc; }
+    #touch { display: none; position: fixed; left: 0; right: 0; bottom: 18px; z-index: 7; justify-content: space-between; padding: 0 18px; }
+    body.playing.touch #touch { display: flex; }
+    #touch div { width: 84px; height: 84px; border-radius: 50%; border: 2px solid rgba(0,240,255,0.7); background: rgba(10,6,16,0.45);
+      display: flex; align-items: center; justify-content: center; font-size: 30px; color: #00f0ff; user-select: none; touch-action: none; }
+    #touch #t-jump { border-color: rgba(255,43,214,0.8); color: #ff2bd6; }
+    #touch .pair { display: flex; gap: 14px; width: auto; height: auto; border: 0; background: none; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="c" tabindex="0"></canvas>
+  <div id="overlay">
+    <div class="card">
+      <h1>NEON CANYON</h1>
+      <div class="tag">ENDLESS RUNNER · BLACK SAND · CYBER OCEAN</div>
+      <button id="enter-vr" disabled>ENTER VR</button><br />
+      <button id="enter-desktop" class="alt">PLAY ON DESKTOP</button>
+      <div id="xr-status">Checking for a headset…</div>
+      <div class="opts">
+        <label><input type="checkbox" id="opt-hop" /> hop to jump (VR)</label>
+        <label><input type="checkbox" id="opt-lean" /> lean to strafe (VR)</label>
+      </div>
+      <div class="keys">
+        <b>VR</b> either stick: strafe<br />
+        <b>VR</b> or lean your head left / right<br />
+        <b>VR</b> trigger / A / X: jump<br />
+        <b>VR</b> or hop for real<br />
+        <b>VR</b> punch crystals with your hands<br />
+        <b>VR</b> B / Y re-centre your lean<br />
+        <b>A / D</b> or <b>← / →</b> strafe<br />
+        <b>Space / W / ↑</b> jump<br />
+        <b>Esc / P</b> pause · <b>M</b> mute<br />
+        Side-swiping walls is fine. Head-on, spikes,<br />
+        or falling in the ocean ends the run.
+      </div>
+      <a class="back" href="../" data-vr="back">← BACK TO HUB</a> · <a class="back" href="about.html">ABOUT</a>
+    </div>
+  </div>
+  <div id="hud"></div>
+  <div id="banner"></div>
+  <div id="center"></div>
+  <div id="touch">
+    <div class="pair"><div id="t-left">◀</div><div id="t-right">▶</div></div>
+    <div id="t-jump">▲</div>
+  </div>
+  <div id="build"></div>
+  <script>if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');</script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

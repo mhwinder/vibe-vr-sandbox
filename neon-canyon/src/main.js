@@ -1,0 +1,541 @@
+// NEON CANYON: bootstrap, physics and the frame loop.
+import * as THREE from 'three';
+import { BUILD, PLAYER, VR, VIEW } from './config.js';
+import { Track, ROW, STRAFE, JUMP_V, GRAVITY, speedAt, sectorOf, C } from './track.js';
+import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX } from './world.js';
+import { Particles, Wind, Flash, Panel, makeShip, makeGlove } from './fx.js';
+import { Input } from './input.js';
+import { Synth } from './audio.js';
+
+const params = new URLSearchParams(location.search);
+const HW = PLAYER.halfWidth, PH = PLAYER.height, HD = PLAYER.halfDepth;
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const BEST_KEY = 'neon-canyon-best';
+
+class Game {
+  constructor() {
+    const canvas = document.getElementById('c');
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shots') });
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.setSize(window.innerWidth, window.innerHeight);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.2;
+    r.xr.enabled = true;
+    r.xr.setReferenceSpaceType('local-floor');
+    r.xr.setFoveation(1);
+    if (params.has('fb')) r.xr.setFramebufferScaleFactor(clamp(parseFloat(params.get('fb')) || 1, 0.2, 1.5));
+
+    const scene = this.scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(FOG_HEX, VIEW.fogNear, VIEW.fogFar);
+    r.setClearColor(FOG_HEX);
+
+    this.rig = new THREE.Group();
+    scene.add(this.rig);
+    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 1500);
+    this.rig.add(this.camera);
+
+    // sky, plus a blurred copy of it for reflections on the glitter sand
+    const skyMat = makeSkyMaterial(FOG_HEX);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), skyMat);
+    this.sky.renderOrder = -10; this.sky.frustumCulled = false;
+    scene.add(this.sky);
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), makeSkyMaterial(FOG_HEX)));
+    const pmrem = new THREE.PMREMGenerator(r);
+    scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 200).texture;
+    scene.environmentIntensity = 0.6;
+    pmrem.dispose();
+
+    // lights: the low sun ahead backlights everything (silhouettes, glinting sand),
+    // a dim violet fill from behind, and a lamp that rides with you
+    scene.add(new THREE.HemisphereLight(0x6a4a8a, 0x08060e, 0.8));
+    this.sun = new THREE.DirectionalLight(0xff7a4a, 1.7);
+    this.sun.position.copy(SUN_DIR).multiplyScalar(100);
+    this.rig.add(this.sun); this.rig.add(this.sun.target);
+    const fill = new THREE.DirectionalLight(0x7a6cff, 0.7);
+    fill.position.set(10, 20, 40);
+    this.rig.add(fill); this.rig.add(fill.target);
+    this.lamp = new THREE.PointLight(0xa8ecff, 45, 40, 1.4);
+    this.lamp.position.set(0, 3.5, -5);
+    this.rig.add(this.lamp);
+
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(800, 800, 200, 200).rotateX(-Math.PI / 2), makeOceanMaterial());
+    this.ocean.frustumCulled = false;
+    scene.add(this.ocean);
+    this.skyMat = skyMat;
+
+    this.view = new TrackView(scene, r);
+    this.fx = new Particles(scene);
+    this.wind = new Wind(scene);
+    this.flash = new Flash(this.camera);
+    this.ship = makeShip();
+    this.rig.add(this.ship);
+    this.rig.add(this.ship.userData.pool);
+
+    this.input = new Input(r, this.rig);
+    this.gloves = [makeGlove(C.cyan), makeGlove(C.magenta)];
+    this.audio = new Synth();
+
+    // VR panels: a dashboard below your gaze and a message board ahead
+    this.hud = new Panel(1024, 192, 1.1, 0.206);
+    this.hud.mesh.position.set(0, 0.95, -1.5);
+    this.hud.mesh.rotation.x = -0.5;
+    this.msg = new Panel(1024, 560, 2.2, 1.2);
+    this.msg.mesh.position.set(0, 1.7, -3.4);
+    this.rig.add(this.hud.mesh); this.rig.add(this.msg.mesh);
+    this.hud.mesh.visible = this.msg.mesh.visible = false;
+
+    this.best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+    this.opts = { hop: VR.hop, lean: VR.lean };
+    try { Object.assign(this.opts, JSON.parse(localStorage.getItem('neon-canyon-opts') || '{}')); } catch (e) { /* ignore */ }
+
+    this.time = 0;
+    this.last = performance.now();
+    this.paused = false;
+    this.auto = params.has('auto');
+    this.state = 'ready';
+    this.head = { prevY: null, vy: 0, baseY: 1.6, zeroX: 0, cd: 0 };
+    this.camX = 0;
+    this.banner = { text: '', t: 0 };
+    this.fps = 0; this.fpsAcc = 0; this.fpsN = 0;
+    this.newRun(params.has('seed') ? parseInt(params.get('seed'), 10) : undefined);
+
+    this.setupDom();
+    window.addEventListener('resize', () => this.onResize());
+    r.setAnimationLoop(() => this.frame());
+  }
+
+  get xr() { return this.renderer.xr.isPresenting; }
+
+  // ── runs ────────────────────────────────────────────────────────────────────
+
+  newRun(seed) {
+    this.seed = seed ?? ((Math.random() * 1e9) | 0);
+    this.track = new Track(this.seed);
+    this.origin = 0;
+    this.P = { s: 1, x: 0, y: 0, vx: 0, vy: 0, speed: 0, grounded: true, coyote: 0, jumpBuf: 0, bumpCd: 0, wallT: 1, airT: 0 };
+    this.crystals = 0; this.bonus = 0; this.combo = 0; this.comboT = 0;
+    this.sector = 0;
+    this.deathKind = '';
+    this.track.ensure(VIEW.aheadRows);
+    this.ship.visible = true;
+  }
+
+  start() {
+    this.audio.init();
+    if (this.state === 'run') return;
+    if (this.state !== 'ready') this.newRun();
+    this.state = 'run';
+    this.P.speed = speedAt(0) * 0.7;
+    this.audio.drums = true; this.audio.level = 0;
+    this.head.zeroX = this.camera.position.x;
+    this.showBanner(`SECTOR 1 · ${sectorOf(0).gen.name}`);
+    this.setOverMsg(null);
+  }
+
+  score() { return Math.floor(this.P.s) + this.bonus; }
+
+  die(kind) {
+    if (this.state !== 'run') return;
+    this.state = 'dying'; this.dyingT = 0; this.deathKind = kind;
+    this.audio.drums = false;
+    const P = this.P, z = -(P.s - this.origin);
+    if (kind === 'fall') {
+      this.audio.splash();
+      this.fx.burst(140, P.x, -6, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 });
+      this.flash.hit(0x00f0ff, 0.5);
+      this.input.pulse(0.8, 200);
+    } else {
+      this.audio.crash();
+      this.ship.visible = false;
+      this.fx.burst(120, P.x, P.y + 0.4, z - 0.6, C.magenta, 12, { life: 1.6, grav: 10 });
+      this.fx.burst(90, P.x, P.y + 0.4, z - 0.6, C.cyan, 9, { life: 1.6, grav: 10 });
+      this.fx.burst(60, P.x, P.y + 0.4, z - 0.6, C.orange, 14, { life: 1.0, grav: 6 });
+      this.flash.hit(kind === 'spikes' ? 0xff1f4b : 0xffffff, 0.85);
+      this.input.pulse(1, 400);
+    }
+    const sc = this.score();
+    this.newBest = sc > this.best;
+    if (this.newBest) { this.best = sc; localStorage.setItem(BEST_KEY, String(sc)); }
+  }
+
+  // ── physics ─────────────────────────────────────────────────────────────────
+
+  near(s) {
+    const out = [];
+    const a = Math.floor((s - HD) / ROW) - 1, b = Math.floor((s + HD) / ROW) + 1;
+    for (let i = a; i <= b; i++) { const row = this.track.rows.get(i); if (row) out.push(row); }
+    return out;
+  }
+
+  hits(b, x, y, s) {
+    return x + HW > b.x0 && x - HW < b.x1 && y + PH > b.y0 + 1e-3 && y < b.y1 - 1e-3 && s + HD > b.s0 && s - HD < b.s1;
+  }
+
+  bump(strength, x, side) {
+    const P = this.P;
+    // only a fresh hit counts: sliding along a wall you're already touching is free
+    const fresh = P.wallT > 0.3;
+    P.wallT = 0;
+    if (!fresh || P.bumpCd > 0 || strength < 2) return;
+    P.bumpCd = 0.25;
+    P.speed *= PLAYER.bumpSlow;
+    this.audio.bump(strength);
+    this.flash.hit(0xff8a1a, 0.18);
+    (side < 0 ? this.input.left : this.input.right).pulse(0.7, 70);
+    this.fx.burst(24, x, P.y + 0.4, -(P.s - this.origin) - 0.4, C.orange, 4, { life: 0.5, grav: 6, drift: { x: 0, z: 0 } });
+  }
+
+  step(h) {
+    const P = this.P;
+    const rows = this.near(P.s);
+
+    // across: walls and columns shove you sideways
+    P.x += P.vx * h;
+    for (const row of rows) for (const b of row.solids) {
+      if (!this.hits(b, P.x, P.y, P.s)) continue;
+      const pl = (P.x + HW) - b.x0, pr = b.x1 - (P.x - HW);
+      const v = Math.abs(P.vx);
+      if (pl < pr) { P.x -= pl + 1e-4; this.bump(v, P.x + HW, 1); } else { P.x += pr + 1e-4; this.bump(v, P.x - HW, -1); }
+      P.vx = 0;
+    }
+
+    // up and down
+    P.vy -= GRAVITY * h;
+    P.y += P.vy * h;
+    let landed = false;
+    for (const row of rows) for (const b of row.solids) {
+      if (!this.hits(b, P.x, P.y, P.s)) continue;
+      if (P.vy <= 0) { P.y = b.y1; landed = true; } else P.y = b.y0 - PH;
+      P.vy = 0;
+    }
+    if (landed && !P.grounded && P.airT > 0.25) { this.audio.bump(2.5); this.input.pulse(0.3, 40); }
+    P.grounded = landed;
+    P.airT = landed ? 0 : (P.airT || 0) + h;
+
+    // forward: a face you hit square on kills you; a glancing one nudges you aside
+    P.s += P.speed * h;
+    for (const row of rows) for (const b of row.solids) {
+      if (!this.hits(b, P.x, P.y, P.s)) continue;
+      const up = b.y1 - P.y;
+      if (up > 0 && up < PLAYER.mantle) { P.y = b.y1; P.vy = Math.max(0, P.vy); continue; }
+      const pl = (P.x + HW) - b.x0, pr = b.x1 - (P.x - HW);
+      if (Math.min(pl, pr) < PLAYER.glance) {
+        if (pl < pr) P.x -= pl + 1e-3; else P.x += pr + 1e-3;
+        this.bump(6, P.x, pl < pr ? 1 : -1);
+      } else { this.die('crash'); return; }
+    }
+
+    for (const row of rows) for (const hz of row.hazards) {
+      if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die('spikes'); return; }
+    }
+    if (P.y < PLAYER.deathY) this.die('fall');
+  }
+
+  collect(c) {
+    c.alive = false;
+    this.crystals++;
+    this.combo = this.comboT > 0 ? this.combo + 1 : 0;
+    this.comboT = 2.5;
+    this.bonus += (c.gold ? 250 : 100) * (1 + Math.min(4, Math.floor(this.combo / 4)));
+    this.audio.crystal(this.combo, c.gold);
+    this.flash.hit(c.c, 0.08);
+    this.input.pulse(0.35, 30);
+    this.fx.burst(30, c.x, c.y, -(c.s - this.origin), c.c, 5, { life: 0.6, grav: 2 });
+  }
+
+  crystalsNear(dt) {
+    const P = this.P, hands = [];
+    if (this.xr) for (const h of this.input.hands) if (h.connected) {
+      h.ray.getWorldPosition(_w);
+      hands.push({ x: _w.x, y: _w.y, s: this.origin - _w.z });
+    }
+    for (const row of this.near(P.s)) for (const c of row.crystals) {
+      if (!c.alive) continue;
+      const dx = c.x - P.x, dy = c.y - (P.y + 0.6), ds = c.s - P.s;
+      if (dx * dx + dy * dy + ds * ds < 1.1 * 1.1) { this.collect(c); continue; }
+      for (const h of hands) {
+        const ex = c.x - h.x, ey = c.y - h.y, es = c.s - h.s;
+        if (ex * ex + ey * ey + es * es < VR.punchRadius * VR.punchRadius) { this.collect(c); break; }
+      }
+    }
+    this.comboT -= dt;
+  }
+
+  // ?auto: follows the generator's safe lane and jumps gaps and spike rows. For soak tests.
+  autopilot() {
+    const P = this.P;
+    const ahead = this.track.rows.get(Math.floor((P.s + 3) / ROW));
+    const lane = ahead ? ahead.lane : P.x;
+    const lead = 1 + P.speed * 0.1;
+    for (let d = 1; d <= 8; d += 0.5) {
+      const row = this.track.rows.get(Math.floor((P.s + HD + d) / ROW));
+      if (!row) continue;
+      const onFloor = row.floor.some(f => P.x > f[0] && P.x < f[1]);
+      const spiky = row.hazards.some(hz => hz.s0 - (P.s + HD) < lead && hz.s0 > P.s && P.x + HW > hz.x0 && P.x - HW < hz.x1);
+      if ((!onFloor && d < lead) || spiky) { P.jumpBuf = PLAYER.jumpBuffer; break; }
+    }
+    return clamp((lane - P.x) * 1.5, -1, 1);
+  }
+
+  // Head tracking in VR: hop to jump, lean to strafe.
+  bodyInput(dt) {
+    if (!this.xr) return 0;
+    const hd = this.head, cam = this.camera.position;
+    hd.cd -= dt;
+    if (hd.prevY !== null && dt > 0) hd.vy += ((cam.y - hd.prevY) / dt - hd.vy) * 0.5;
+    hd.prevY = cam.y;
+    if (Math.abs(hd.vy) < 0.2) hd.baseY += (cam.y - hd.baseY) * Math.min(1, dt * 1.5);
+    if (this.opts.hop && hd.cd <= 0 && hd.vy > VR.hopSpeed && cam.y > hd.baseY + 0.04) {
+      this.P.jumpBuf = PLAYER.jumpBuffer; hd.cd = 0.6;
+    }
+    if (!this.opts.lean) return 0;
+    const off = cam.x - hd.zeroX;
+    return Math.sign(off) * clamp((Math.abs(off) - VR.leanDead) / (VR.leanFull - VR.leanDead), 0, 1);
+  }
+
+  update(dt) {
+    const P = this.P, inp = this.input;
+    let steer = clamp(inp.steer() + this.bodyInput(dt), -1, 1);
+    if (inp.jumpPressed()) P.jumpBuf = PLAYER.jumpBuffer;
+    if (this.auto && this.state === 'run') steer = this.autopilot();
+
+    if (this.state !== 'run') return;
+    P.vx += (steer * STRAFE - P.vx) * Math.min(1, dt * PLAYER.steerResponse);
+    const target = speedAt(P.s);
+    P.speed = P.speed < target ? Math.min(target, P.speed + PLAYER.recover * dt) : target;
+    P.bumpCd -= dt;
+    P.wallT = (P.wallT ?? 1) + dt;
+    P.coyote = P.grounded ? PLAYER.coyote : P.coyote - dt;
+    P.jumpBuf -= dt;
+    if (P.jumpBuf > 0 && P.coyote > 0) {
+      P.vy = JUMP_V; P.grounded = false; P.coyote = 0; P.jumpBuf = 0;
+      this.jumps = (this.jumps || 0) + 1;
+      this.audio.jump(); inp.pulse(0.2, 25);
+    }
+    const n = Math.max(1, Math.ceil(P.speed * dt / 0.25));
+    for (let i = 0; i < n && this.state === 'run'; i++) this.step(dt / n);
+    if (this.state === 'run') this.crystalsNear(dt);
+
+    const sec = sectorOf(P.s);
+    if (sec.idx !== this.sector) {
+      this.sector = sec.idx;
+      this.audio.level = sec.idx;
+      this.audio.sector();
+      this.showBanner(`SECTOR ${sec.idx + 1} · ${sec.gen.name}`);
+    }
+  }
+
+  // ── frame ───────────────────────────────────────────────────────────────────
+
+  frame() {
+    const now = performance.now();
+    let dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    if (this.paused) dt = 0;
+    this.time += dt;
+    const inp = this.input, xr = this.xr, P = this.P;
+    inp.update(xr);
+
+    // start / restart / pause
+    const go = inp.keyPressed('Enter') || inp.keyPressed('Space') || inp.left.jumpPressed || inp.right.jumpPressed || inp.touch.jumpPressed;
+    if (this.state === 'ready' && this.playing && go) this.start();
+    else if (this.state === 'over' && this.overT > 0.6 && go) this.start();
+    if (this.state === 'run' && (inp.keyPressed('Escape') || inp.keyPressed('KeyP'))) this.setPaused(!this.paused);
+    if (inp.keyPressed('KeyM')) this.audio.setMuted(!this.audio.muted);
+    if (inp.right.bPressed || inp.left.bPressed) this.head.zeroX = this.camera.position.x;
+
+    this.update(dt);
+    if (this.state === 'dying') {
+      this.dyingT += dt;
+      P.speed *= Math.max(0, 1 - dt * 3);
+      P.s += P.speed * dt;
+      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(-9, P.y + P.vy * dt); }
+      if (this.dyingT > 1.6) { this.state = 'over'; this.overT = 0; this.setOverMsg(true); }
+    }
+    if (this.state === 'over') this.overT += dt;
+
+    // grow the track ahead, drop it behind, and keep the origin near you
+    const pr = Math.floor(P.s / ROW);
+    this.track.ensure(pr + VIEW.aheadRows);
+    this.track.prune(pr - VIEW.behindRows);
+    while (P.s - this.origin > VIEW.rebase) { this.origin += VIEW.rebase; this.fx.shiftZ(VIEW.rebase); }
+    this.view.rebuild(this.track, this.origin);
+    this.view.updateGems(this.track, this.origin, this.time);
+
+    const z = -(P.s - this.origin);
+    this.rig.position.set(P.x, P.y, z);
+    this.placeShip(dt);
+    if (!xr) this.placeDesktopCamera(dt);
+    for (let i = 0; i < 2; i++) {
+      const h = inp.hands[i], g = this.gloves[i];
+      if (h.connected && h.ray && g.parent !== h.ray) h.ray.add(g);
+      g.visible = xr && h.connected;
+    }
+
+    this.sky.position.set(P.x, P.y, z);
+    this.ocean.position.set(Math.round(P.x / 4) * 4, -6, Math.round(z / 4) * 4);
+    this.ocean.material.uniforms.uTime.value = this.time;
+    this.skyMat.uniforms.uTime.value = this.time;
+    this.wind.update(dt, this.state === 'run' || this.state === 'dying' ? P.speed : 2, this.time, P.x, z);
+    this.fx.update(dt);
+    this.flash.update(dt);
+    this.audio.setWind(this.state === 'run' ? P.speed : 4, this.time);
+    this.updateHud(dt);
+    this.renderer.render(this.scene, this.camera);
+    inp.endFrame();
+  }
+
+  placeShip(dt) {
+    const P = this.P, s = this.ship;
+    s.position.y = 0.15 + Math.sin(this.time * 6) * 0.03;
+    s.rotation.z += (-P.vx / STRAFE * 0.4 - s.rotation.z) * Math.min(1, dt * 10);
+    s.rotation.x = clamp(P.vy * 0.025, -0.25, 0.25);
+    const pool = this.ship.userData.pool;
+    pool.visible = s.visible && P.grounded;
+  }
+
+  placeDesktopCamera(dt) {
+    const P = this.P, cam = this.camera;
+    this.camX += (-P.vx * 0.06 - this.camX) * Math.min(1, dt * 4);
+    cam.position.set(this.camX, 2.3 - Math.min(0, P.y) * 0.6 - P.y * 0.35, 5.2);
+    this.rig.updateMatrixWorld(true);
+    cam.lookAt(_v.set(P.x, P.y * 0.5 + 0.9, this.rig.position.z - 14));
+    const fov = 72 + Math.max(0, P.speed - 17) * 0.35;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  }
+
+  // ── HUD, banners and messages ──────────────────────────────────────────────
+
+  showBanner(text) {
+    this.banner.text = text; this.banner.t = 3;
+    const el = document.getElementById('banner');
+    el.textContent = text; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
+
+  setPaused(v) {
+    this.paused = v;
+    document.getElementById('center').textContent = v ? 'PAUSED · Esc to resume' : '';
+  }
+
+  setOverMsg(on) {
+    const el = document.getElementById('center');
+    if (!on) { el.textContent = ''; return; }
+    const why = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE CYBER OCEAN' }[this.deathKind] || 'GAME OVER';
+    el.innerHTML = `<b>${why}</b><br>${this.score().toLocaleString()} pts · ${Math.floor(this.P.s)} m · ${this.crystals} crystals<br>` +
+      `${this.newBest ? 'NEW BEST!' : 'best ' + this.best.toLocaleString()}<br><span class="small">Space / tap jump to run again</span>`;
+  }
+
+  updateHud(dt) {
+    const P = this.P, xr = this.xr;
+    this.banner.t -= dt;
+    this.fpsAcc += dt; this.fpsN++;
+    if (this.fpsAcc > 0.5) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; }
+    const sc = this.score();
+    const sec = sectorOf(P.s);
+    const line = `${sc.toLocaleString()} PTS   ${Math.floor(P.s)} m   ◆ ${this.crystals}   ${Math.round(P.speed * 3.6)} km/h`;
+    const dom = document.getElementById('hud');
+    dom.textContent = `${line}\nSECTOR ${sec.idx + 1} · ${sec.gen.name}${params.has('stats') ? `\n${this.fps.toFixed(0)} fps · ${this.renderer.info.render.calls} draws` : ''}`;
+
+    this.hud.mesh.visible = xr && this.state !== 'ready';
+    if (this.hud.mesh.visible) this.hud.lines([line, `SECTOR ${sec.idx + 1} · ${sec.gen.name}`], { top: 78, size: 46, lh: 62 });
+
+    let lines = null;
+    if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Grab crystals with your hands', 'B / Y: re-centre lean'];
+    else if (this.state === 'over') {
+      const why = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE OCEAN' }[this.deathKind] || 'GAME OVER';
+      lines = [`# ${why}`, `${sc.toLocaleString()} pts · ${Math.floor(P.s)} m`, `${this.crystals} crystals`, this.newBest ? 'NEW BEST!' : `best ${this.best.toLocaleString()}`, 'Pull a trigger to run again'];
+    } else if (this.banner.t > 0) lines = [`# ${this.banner.text.split(' · ')[0]}`, this.banner.text.split(' · ')[1] || ''];
+    else if (this.paused) lines = ['# PAUSED'];
+    this.msg.mesh.visible = xr && !!lines;
+    if (this.msg.mesh.visible) this.msg.lines(lines, { top: 120, size: 44, lh: 66, big: 78 });
+  }
+
+  onResize() {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  setupDom() {
+    const overlay = document.getElementById('overlay');
+    const vrBtn = document.getElementById('enter-vr');
+    const deskBtn = document.getElementById('enter-desktop');
+    const status = document.getElementById('xr-status');
+    document.getElementById('build').textContent = BUILD;
+    const hop = document.getElementById('opt-hop'), lean = document.getElementById('opt-lean');
+    hop.checked = this.opts.hop; lean.checked = this.opts.lean;
+    const save = () => { this.opts.hop = hop.checked; this.opts.lean = lean.checked; localStorage.setItem('neon-canyon-opts', JSON.stringify(this.opts)); };
+    hop.addEventListener('change', save); lean.addEventListener('change', save);
+
+    const show = v => { overlay.classList.toggle('hidden', !v); document.body.classList.toggle('playing', !v); this.playing = !v; };
+    this.playing = false;
+    deskBtn.addEventListener('click', () => { show(false); this.start(); document.getElementById('c').focus(); });
+    if (params.has('play')) { show(false); if (!params.has('idle')) this.start(); }
+
+    // a session that loses focus (Quest menu) pauses the run
+    if (!navigator.xr) {
+      vrBtn.disabled = true;
+      status.textContent = 'WebXR isn’t available here. Open this page in the Meta Quest browser (HTTPS or localhost).';
+      return;
+    }
+    navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+      vrBtn.disabled = !ok;
+      status.textContent = ok ? 'Headset ready. Stand with a little room either side, then ENTER VR.' : 'This browser can’t do immersive VR. Try the Quest browser, or play on desktop.';
+    }).catch(() => { vrBtn.disabled = true; });
+
+    vrBtn.addEventListener('click', async () => {
+      this.audio.init();
+      try {
+        const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+        await this.renderer.xr.setSession(session);
+        show(false);
+        if (this.state !== 'ready') { this.newRun(); this.state = 'ready'; }
+        this.setOverMsg(null);
+        session.addEventListener('visibilitychange', () => {
+          if (this.state === 'run') this.setPaused(session.visibilityState !== 'visible');
+        });
+        session.addEventListener('end', () => {
+          show(true);
+          this.setPaused(false);
+          if (this.state === 'run') this.die('crash');
+          this.camera.position.set(0, 0, 0);
+          this.camera.rotation.set(0, 0, 0);
+        });
+      } catch (e) {
+        console.error(e);
+        status.textContent = 'Could not start VR: ' + e.message;
+      }
+    });
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    const g = window.game = new Game();
+    // for tests and screenshots
+    window.__canyon = {
+      game: g,
+      get P() { return g.P; },
+      get state() { return g.state; },
+      teleport(s, x = null) { g.P.s = s; if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.aheadRows); },
+      // run the game without drawing, at a fixed 60 Hz, for soak tests
+      sim(seconds) {
+        const dt = 1 / 60;
+        for (let t = 0; t < seconds && g.state === 'run'; t += dt) {
+          g.update(dt);
+          const pr = Math.floor(g.P.s / ROW);
+          g.track.ensure(pr + VIEW.aheadRows); g.track.prune(pr - VIEW.behindRows);
+          while (g.P.s - g.origin > VIEW.rebase) g.origin += VIEW.rebase;
+        }
+        return { state: g.state, kind: g.deathKind, s: g.P.s, x: g.P.x, y: g.P.y, crystals: g.crystals };
+      },
+      restart(seed) { g.newRun(seed); g.state = 'ready'; g.start(); },
+    };
+  } catch (e) {
+    console.error(e);
+    const s = document.getElementById('xr-status');
+    if (s) s.textContent = 'Startup error: ' + e.message;
+  }
+});

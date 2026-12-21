@@ -1,0 +1,437 @@
+// Procedural track for Neon Canyon.
+//
+// The track is a sequence of rows, each ROW metres long. Positions use
+// "track space": x is left/right, y is up, and s is distance travelled
+// (it grows as you go forward). The renderer turns s into world z.
+//
+// Every SECTION_LEN metres the generator style changes, and the difficulty
+// and speed ramp up with total distance.
+
+export const ROW = 4;
+export const SECTION_LEN = 1000;
+export const SECTION_ROWS = SECTION_LEN / ROW;
+export const STRAFE = 9;        // max strafe speed, m/s
+export const JUMP_V = 9.5;      // jump launch speed, m/s
+export const GRAVITY = 26;      // m/s^2
+export const FLOOR_Y0 = -10;    // bottom of the floor slabs (they rise out of the ocean)
+const CLR = 1.4;                // half-width kept clear around the safe lane
+
+export function difficulty(dist) { return Math.min(1, Math.max(0, dist) / 7000); }
+export function speedAt(dist) { return Math.min(40, 17 + Math.max(0, dist) * 0.004); }
+
+export const C = {
+  cyan: 0x00f0ff,
+  cyanDim: 0x00a8c0,
+  magenta: 0xff2bd6,
+  purple: 0x8a5cff,
+  orange: 0xff8a1a,
+  red: 0xff1f4b,
+  gold: 0xffd23a,
+};
+
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Interval list subtraction: parts of A not covered by B.
+function subtract(A, B) {
+  let out = A.map(a => [a[0], a[1]]);
+  for (const b of B) {
+    const next = [];
+    for (const a of out) {
+      if (b[1] <= a[0] || b[0] >= a[1]) { next.push(a); continue; }
+      if (b[0] > a[0]) next.push([a[0], b[0]]);
+      if (b[1] < a[1]) next.push([b[1], a[1]]);
+    }
+    out = next;
+  }
+  return out.filter(a => a[1] - a[0] > 0.05);
+}
+
+function grayHex(v) { const c = Math.round(clamp(v, 0, 1) * 255); return (c << 16) | (c << 8) | c; }
+
+// ---------------------------------------------------------------------------
+// Generators. Each builds one row at a time, reading and updating T.st.
+// ---------------------------------------------------------------------------
+
+const Canyon = {
+  name: 'ASHEN CANYON',
+  row(T, row, d, spd) {
+    const st = T.st, rs = st.rowInSec;
+    const ramp = Math.min(1, rs / 8);
+    const wT = 13.5 - 5 * d;
+    st.w += clamp(wT - st.w, -0.5, 0.5);
+
+    const ev = T.eventTick();
+    const prevL = st.eL, prevR = st.eR;
+
+    // The canyon steps left and right. Only step if the safe lane still
+    // fits inside the new corridor, so there's always a way through.
+    let stepped = false;
+    if (!st.ev && !ev && st.cool <= 0 && rs > 6 && --st.stepT <= 0) {
+      const half = st.w / 2 - 1.8;
+      for (let k = 0; k < 8 && !stepped; k++) {
+        const sgn = st.cx > 25 ? -1 : st.cx < -25 ? 1 : (T.chance(0.5) ? 1 : -1);
+        const nc = st.cx + sgn * T.r(2, 3.5 + 2.5 * d);
+        if (Math.abs(nc - st.lane) <= half) { st.cx = nc; stepped = true; }
+      }
+      st.stepT = stepped ? Math.max(3, T.ri(5, 11) - Math.floor(4 * d)) : 2;
+    }
+
+    const eL = st.cx - st.w / 2, eR = st.cx + st.w / 2;
+    st.eL = eL; st.eR = eR;
+    const [cl0, cl1] = T.laneStep(eL + 1.6, eR - 1.6, spd);
+
+    if (ev !== 'gap') T.floor(row, eL, eR);
+
+    // Walls: two 2 m sub-blocks per side, plus a taller decorative tier behind.
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? eL : eR;
+      const prevEdge = side < 0 ? prevL : prevR;
+      for (let k = 0; k < 2; k++) {
+        const s0 = row.s0 + k * 2, s1 = s0 + 2;
+        const q = row.i * 2 + k;
+        const n = Math.sin(q * 0.23 + st.phase + side * 1.7) * 0.5 + Math.sin(q * 0.071 + side * 3.1) * 0.5;
+        const h = Math.max(0.8, (5 + 3.5 * n + T.r(0, 1.4)) * ramp);
+        const xa = side < 0 ? edge - 3 : edge, xb = side < 0 ? edge : edge + 3;
+        T.sand(row, xa, xb, FLOOR_Y0, h, s0, s1, grayHex(T.r(0.13, 0.22)));
+        T.lineS(row, edge - side * 0.04, s0, s1, C.purple, h);
+        const h2 = h + (2 + 3 * (n * 0.5 + 0.5) + T.r(0, 2.5)) * ramp;
+        const xa2 = side < 0 ? edge - 12 : edge + 3, xb2 = side < 0 ? edge - 3 : edge + 12;
+        T.sand(row, xa2, xb2, FLOOR_Y0, h2, s0, s1, grayHex(T.r(0.09, 0.16)), false);
+
+        // Outline wall faces that jut into your path after a step: these
+        // are the ones that kill you head-on.
+        const juts = side < 0 ? edge - prevEdge : prevEdge - edge;
+        if (k === 0 && stepped && juts > 0.5) {
+          T.neon(row, edge - 0.05, edge + 0.05, 0, h, s0 - 0.05, s0 + 0.05, C.cyan);
+          T.lineX(row, Math.min(edge, prevEdge), Math.max(edge, prevEdge), s0, C.cyan, 0.04);
+          T.lineX(row, Math.min(edge, prevEdge), Math.max(edge, prevEdge), s0, C.cyan, h);
+        }
+      }
+    }
+
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, stepped, {
+      gapP: 0.035 + 0.05 * d, spikeEvP: 0.04 + 0.05 * d,
+      colP: 0.3 + 0.5 * d, colMax: 1 + 2.5 * d, sizeMin: 1.1, sizeMax: 1.9, hMin: 5, hMax: 9,
+      spikeP: 0.15 + 0.1 * d,
+    });
+  },
+};
+
+const Causeway = {
+  name: 'GLASS CAUSEWAY',
+  row(T, row, d, spd) {
+    const st = T.st, rs = st.rowInSec;
+    const wT = Math.max(4, 7.5 - 3.5 * d);
+    st.w += clamp(wT - st.w, -0.4, 0.4);
+
+    let ev = null;
+    let fork = st.fork;
+    if (!fork) ev = T.eventTick();
+
+    let stepped = false;
+    if (!st.ev && !ev && !fork && st.cool <= 0 && rs > 4 && --st.stepT <= 0) {
+      const half = st.w / 2 - 1.0;
+      for (let k = 0; k < 8 && !stepped; k++) {
+        const sgn = st.cx > 25 ? -1 : st.cx < -25 ? 1 : (T.chance(0.5) ? 1 : -1);
+        const nc = st.cx + sgn * T.r(0.8, 1.6 + 1.2 * d);
+        if (Math.abs(nc - st.lane) <= half) { st.cx = nc; stepped = true; }
+      }
+      st.stepT = stepped ? T.ri(3, 7) : 2;
+    }
+
+    const eL = st.cx - st.w / 2, eR = st.cx + st.w / 2;
+    st.eL = eL; st.eR = eR;
+    const [cl0, cl1] = T.laneStep(eL + 1.1, eR - 1.1, spd);
+
+    // Start a fork: a second strip off to one side, loaded with gold
+    // crystals, separated from the main path by open ocean.
+    if (!fork && !st.ev && !ev && st.cool <= 0 && rs > 10 && T.chance(0.03)) {
+      fork = st.fork = { side: T.chance(0.5) ? 1 : -1, n: T.ri(7, 13), k: 0, w: st.w };
+    }
+
+    if (fork) {
+      const ow = Math.max(3, fork.w * 0.85);
+      const oc = st.cx + fork.side * (st.w / 2 + 2.6 + ow / 2);
+      const oL = oc - ow / 2, oR = oc + ow / 2;
+      if (fork.k === 0 || fork.k === fork.n + 1) {
+        T.floor(row, Math.min(eL, oL), Math.max(eR, oR));
+      } else {
+        T.floor(row, eL, eR);
+        T.floor(row, oL, oR);
+        if (fork.k % 4 === 2 && fork.k < fork.n - 1) {
+          T.spikes(row, oL + 0.2, oR - 0.2, row.s0 + 2);
+          T.crystal(row, oc, 1.7, row.s0 + 2, C.gold);
+        } else {
+          T.crystal(row, oc, 0.9, row.s0 + 2, C.gold);
+        }
+        if (fork.k % 3 === 0) T.crystal(row, st.lane, 0.9, row.s0 + 2);
+      }
+      fork.k++;
+      if (fork.k > fork.n + 1) { st.fork = null; st.cool = Math.max(st.cool, 2); }
+      T.monolith(row, st.cx, 0.35);
+      return;
+    }
+
+    if (ev !== 'gap') T.floor(row, eL, eR);
+    T.monolith(row, st.cx, 0.35);
+
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, stepped, {
+      gapP: 0.06 + 0.06 * d, spikeEvP: 0.03 + 0.03 * d,
+      colP: 0.12 + 0.2 * d, colMax: 1, sizeMin: 0.8, sizeMax: 1.2, hMin: 3, hMax: 6,
+      spikeP: 0.12 + 0.12 * d,
+    });
+  },
+};
+
+const Pillars = {
+  name: 'OBSIDIAN FOREST',
+  row(T, row, d, spd) {
+    const st = T.st;
+    const wT = 17 - 3 * d;
+    st.w += clamp(wT - st.w, -0.5, 0.5);
+    const ev = T.eventTick();
+
+    const eL = st.cx - st.w / 2, eR = st.cx + st.w / 2;
+    st.eL = eL; st.eR = eR;
+    const [cl0, cl1] = T.laneStep(eL + 1.6, eR - 1.6, spd, 3, 6);
+
+    if (ev !== 'gap') T.floor(row, eL, eR);
+    // Low rails you can bump along (taller than a jump, so you can't hop off by accident).
+    const rh = 1.9;
+    T.sand(row, eL - 1, eL, FLOOR_Y0, rh, row.s0, row.s1, grayHex(0.2));
+    T.sand(row, eR, eR + 1, FLOOR_Y0, rh, row.s0, row.s1, grayHex(0.2));
+    T.lineS(row, eL - 0.5, row.s0, row.s1, C.magenta, rh);
+    T.lineS(row, eR + 0.5, row.s0, row.s1, C.magenta, rh);
+    T.monolith(row, st.cx, 0.3);
+
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, false, {
+      gapP: 0.02 + 0.02 * d, spikeEvP: 0.03 + 0.04 * d,
+      colP: 0.55 + 0.35 * d, colMax: 2 + 3 * d, sizeMin: 1, sizeMax: 2.4, hMin: 6, hMax: 14,
+      spikeP: 0.15 + 0.1 * d,
+    });
+  },
+};
+
+export const GENS = [Canyon, Causeway, Pillars];
+
+export function sectorOf(dist) {
+  const idx = Math.floor(Math.max(0, dist) / SECTION_LEN);
+  return { idx, gen: GENS[idx % GENS.length] };
+}
+
+// ---------------------------------------------------------------------------
+
+export class Track {
+  constructor(seed) {
+    this.rng = mulberry32(seed);
+    this.rows = new Map();
+    this.next = -4;   // a short runway behind the start
+    this.version = 0;
+    this.st = {
+      cx: 0, w: 13, eL: -6.5, eR: 6.5,
+      lane: 0, laneT: 0, laneTimer: 0,
+      cool: 20, stepT: 8, ev: null, fork: null,   // cool 20: a calm warm-up at the very start
+      sec: -1, gen: null, rowInSec: 0,
+      phase: this.rng() * 100, prevFloor: [],
+      lastCrystalRow: -10,
+    };
+  }
+
+  r(a = 0, b = 1) { return a + (b - a) * this.rng(); }
+  ri(a, b) { return Math.floor(this.r(a, b + 1)); }
+  chance(p) { return this.rng() < p; }
+
+  ensure(upTo) { while (this.next <= upTo) { this.build(this.next++); this.version++; } }
+  prune(below) {
+    for (const k of this.rows.keys()) if (k < below) { this.rows.delete(k); this.version++; }
+  }
+
+  build(i) {
+    const st = this.st;
+    const dist = i * ROW;
+    const d = difficulty(dist), spd = speedAt(dist);
+    const sec = Math.max(0, Math.floor(i / SECTION_ROWS));
+    if (sec !== st.sec) {
+      st.sec = sec;
+      st.gen = GENS[sec % GENS.length];
+      st.rowInSec = 0;
+      st.cool = Math.max(st.cool, 5);
+      st.fork = null;
+    }
+    const row = {
+      i, s0: dist, s1: dist + ROW,
+      sand: [], solids: [], hazards: [], neon: [], spikes: [], crystals: [], floor: [],
+    };
+    st.gen.row(this, row, d, spd);
+    row.lane = st.lane;   // where the guaranteed-safe path is at the end of this row
+
+    // Glowing edges wherever the floor starts or stops: gap lips, drop-offs
+    // and the front faces of steps.
+    const diff = subtract(st.prevFloor, row.floor).concat(subtract(row.floor, st.prevFloor));
+    for (const [a, b] of diff) this.lineX(row, a, b, row.s0, C.orange, 0.04);
+    st.prevFloor = row.floor;
+
+    if (!st.ev && st.cool > 0) st.cool--;
+    st.rowInSec++;
+    this.rows.set(i, row);
+  }
+
+  // --- lane --------------------------------------------------------------
+
+  // Moves the guaranteed-safe lane no faster than the player can strafe.
+  // Returns the x range the lane sweeps through this row.
+  laneStep(lo, hi, spd, tMin = 3, tMax = 8) {
+    const st = this.st;
+    if (lo > hi) lo = hi = (lo + hi) / 2;
+    const max = 0.5 * STRAFE * ROW / spd;
+    if (--st.laneTimer <= 0) { st.laneT = this.r(lo, hi); st.laneTimer = this.ri(tMin, tMax); }
+    st.laneT = clamp(st.laneT, lo, hi);
+    const prev = st.lane;
+    st.lane += clamp(st.laneT - st.lane, -max, max);
+    st.lane = clamp(st.lane, lo, hi);
+    return [Math.min(prev, st.lane), Math.max(prev, st.lane)];
+  }
+
+  // --- events: gaps and full-width spike rows, with clear approach rows ---
+
+  eventTick() {
+    const ev = this.st.ev;
+    if (!ev) return null;
+    if (ev.in > 0) { ev.in--; return 'approach'; }
+    ev.len--;
+    // keep the landing clear: a jump at this speed carries you spd * airtime metres
+    if (ev.len <= 0) { this.st.ev = null; this.st.cool = Math.max(this.st.cool, ev.land); }
+    return ev.type;
+  }
+  planEvent(type, len, spd) {
+    const air = 2 * JUMP_V / GRAVITY;
+    this.st.ev = { type, len, in: 1 + Math.ceil(spd * 0.2 / ROW), land: 2 + Math.ceil(spd * air / ROW) };
+  }
+
+  hazards(row, ev, eL, eR, cl0, cl1, d, stepped, o) {
+    const st = this.st, rs = st.rowInSec;
+    const mid = row.s0 + ROW / 2;
+    if (ev === 'gap') { this.crystal(row, st.lane, 1.6, mid); return; }
+    if (ev === 'spikes') {
+      this.spikes(row, eL + 0.1, eR - 0.1, mid);
+      this.crystal(row, st.lane, 1.8, mid);
+      return;
+    }
+    if (ev === 'approach') { this.laneCrystal(row); return; }
+    if (stepped || st.cool > 0 || rs < 8 || st.ev) { this.laneCrystal(row); return; }
+
+    if (this.chance(o.gapP)) {
+      const spd = speedAt(row.s0);
+      const len = 1 + (d > 0.3 && this.chance(0.5) ? 1 : 0) + (spd > 28 && this.chance(0.3) ? 1 : 0);
+      this.planEvent('gap', len, spd);
+      this.laneCrystal(row);
+      return;
+    }
+    if (this.chance(o.spikeEvP)) { this.planEvent('spikes', 1, speedAt(row.s0)); this.laneCrystal(row); return; }
+
+    let placed = false;
+    const cols = [];
+    if (this.chance(o.colP)) {
+      const n = 1 + Math.floor(this.rng() * o.colMax);
+      for (let c = 0; c < n; c++) {
+        for (let t = 0; t < 6; t++) {
+          const size = this.r(o.sizeMin, o.sizeMax), hs = size / 2;
+          if (eR - eL < size + 0.4) break;
+          const x = this.r(eL + hs + 0.2, eR - hs - 0.2);
+          if (x + hs > cl0 - CLR && x - hs < cl1 + CLR) continue;
+          if (cols.some(cx => Math.abs(cx - x) < hs + 1.8)) continue;
+          const s = this.r(row.s0 + hs + 0.2, row.s1 - hs - 0.2);
+          this.column(row, x, s, size, this.r(o.hMin, o.hMax));
+          cols.push(x);
+          placed = true;
+          // Risky crystal tucked beside the column.
+          if (this.chance(0.25)) {
+            const side = x < (eL + eR) / 2 ? -1 : 1;
+            const cxp = x + side * (hs + 0.7);
+            if (cxp > eL + 0.5 && cxp < eR - 0.5) this.crystal(row, cxp, 0.9, s, C.gold);
+          }
+          break;
+        }
+      }
+    }
+    if (!placed && this.chance(o.spikeP)) {
+      const lw = (cl0 - CLR) - eL, rw = eR - (cl1 + CLR);
+      const s = row.s0 + ROW / 2 + this.r(-1, 1);
+      const useLeft = lw >= 1.2 && (rw < 1.2 || this.chance(0.5));
+      if (useLeft) { this.spikes(row, eL + 0.1, cl0 - CLR, s); placed = true; }
+      else if (rw >= 1.2) { this.spikes(row, cl1 + CLR, eR - 0.1, s); placed = true; }
+    }
+    if (!placed) this.laneCrystal(row);
+  }
+
+  laneCrystal(row) {
+    if (row.i - this.st.lastCrystalRow >= 3) {
+      this.crystal(row, this.st.lane, 0.9, row.s0 + ROW / 2);
+      this.st.lastCrystalRow = row.i;
+    }
+  }
+
+  // --- primitives ----------------------------------------------------------
+
+  sand(row, x0, x1, y0, y1, s0, s1, c, solid = true) {
+    const b = { x0, x1, y0, y1, s0, s1, c };
+    row.sand.push(b);
+    if (solid) row.solids.push(b);
+    return b;
+  }
+  neon(row, x0, x1, y0, y1, s0, s1, c) { row.neon.push({ x0, x1, y0, y1, s0, s1, c }); }
+  lineX(row, x0, x1, s, c, y = 0.03) { this.neon(row, x0, x1, y - 0.03, y + 0.03, s - 0.04, s + 0.04, c); }
+  lineS(row, x, s0, s1, c, y = 0.03) { this.neon(row, x - 0.04, x + 0.04, y - 0.03, y + 0.03, s0, s1, c); }
+
+  floor(row, x0, x1) {
+    this.sand(row, x0, x1, FLOOR_Y0, 0, row.s0, row.s1, grayHex(this.r(0.045, 0.06)));
+    row.floor.push([x0, x1]);
+    this.lineS(row, x0 + 0.04, row.s0, row.s1, C.cyanDim);
+    this.lineS(row, x1 - 0.04, row.s0, row.s1, C.cyanDim);
+  }
+
+  column(row, x, s, size, h) {
+    const hs = size / 2;
+    this.sand(row, x - hs, x + hs, -0.5, h, s - hs, s + hs, 0x070708);
+    for (const cx of [x - hs, x + hs]) {
+      this.neon(row, cx - 0.045, cx + 0.045, 0, h, s - hs - 0.045, s - hs + 0.045, C.magenta);
+    }
+    this.lineX(row, x - hs, x + hs, s - hs, C.magenta, h);
+    this.lineX(row, x - hs, x + hs, s - hs, C.magenta, 0.05);
+  }
+
+  spikes(row, x0, x1, s) {
+    if (x1 - x0 < 0.6) return;
+    const n = Math.max(1, Math.floor((x1 - x0) / 0.85));
+    const sp = (x1 - x0) / n;
+    for (let k = 0; k < n; k++) {
+      row.spikes.push({ x: x0 + sp * (k + 0.5), s: s + this.r(-0.15, 0.15), size: this.r(0.85, 1.15) });
+    }
+    row.hazards.push({ x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 });
+    this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
+  }
+
+  crystal(row, x, y, s, c = C.cyan) {
+    row.crystals.push({ x, y, s, c, alive: true, gold: c === C.gold, ph: this.rng() * 6.28 });
+  }
+
+  // Decorative black monoliths standing in the ocean.
+  monolith(row, cx, p) {
+    if (!this.chance(p)) return;
+    const side = this.chance(0.5) ? 1 : -1;
+    const x = cx + side * this.r(14, 70);
+    const w = this.r(2, 6), h = this.r(3, 28);
+    const s0 = row.s0 + this.r(0, 1.5), s1 = s0 + this.r(1.5, 2.5);
+    this.sand(row, x - w / 2, x + w / 2, -12, h, s0, s1, grayHex(this.r(0.03, 0.08)), false);
+    this.lineX(row, x - w / 2, x + w / 2, s0, this.chance(0.5) ? C.magenta : C.cyan, h);
+  }
+}

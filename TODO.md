@@ -45,6 +45,21 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
+      `neon-canyon/src/track.js`):
+      - Speed and comfort: it starts at 61 km/h and climbs to 144 km/h by ~6 km
+        (`speedAt` in track.js). Is the forward rush OK in the headset, and is the top speed fun
+        or too much?
+      - Strafing: stick feel (`STRAFE`, `steerResponse`). Lean to strafe: is the 7 cm dead zone
+        and 25 cm for full strafe right, or does it fire when you just look around? (`VR.leanDead`,
+        `VR.leanFull`; turn it off on the start card.)
+      - Hop to jump: does a real hop fire reliably, and does standing up or nodding set it off?
+        (`VR.hopSpeed`.)
+      - Head-on vs glancing: do crashes feel fair? (`PLAYER.glance`, `PLAYER.mantle`.)
+      - The look: is the glitter sand sparkly enough (or too noisy) in the headset? Readability
+        of columns, the cyan-outlined wall steps, spikes and gap edges at speed.
+      - Punching crystals with your hands, and the dashboard panel's placement (below your gaze).
+      - Frame rate: `?stats` (desktop) / try `?fb=0.8` if it drops below 72.
 - [ ] **[You]** The full loop: hub → ENTER VR → card → intro → Launch → Neon Racer → back.
 - [ ] **[You]** The resumes in VR (Mike's, Steph's and the 2023 one): readable when pulled in?
 - [ ] **[You]** Bubble Breeze with the smaller bubbles, the Aquarium's bobbing fish, Old Index's sheen.
@@ -65,4 +80,7 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
+- [ ] **[Claude]** Neon Canyon ideas: more track styles (raised platforms and ramps, moving
+      pillars, a tunnel), boost pads and slow tiles in the spirit of the old runners, a
+      ghost of your best run, a daily seed, a leaderboard.
 - [ ] **[Claude]** Typing into a demo's text boxes from VR (trajectory.html's starting values).

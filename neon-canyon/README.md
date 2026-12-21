@@ -1,0 +1,118 @@
+# NEON CANYON
+
+An endless neon runner for **Meta Quest 3**: you ride forward forever down a windswept black
+canyon over a cyber ocean, and all you can do is strafe and jump. It's in the spirit of
+90s endless runners, with a synthwave look.
+
+![The canyon](docs/hero.jpg)
+
+| Glass Causeway | Obsidian Forest | In VR |
+|---|---|---|
+| ![Causeway](docs/causeway.jpg) | ![Forest](docs/forest.jpg) | ![VR](docs/vr.jpg) |
+
+One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
+[`about.html`](about.html). There's no build step: `index.html`, ES modules in `src/`, and the
+sandbox's three.js in `../vendor/`.
+
+**Play:** https://mhwinder.github.io/vibe-vr-sandbox/neon-canyon/ in the Meta Quest Browser,
+then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
+
+## Rules
+
+- You only move forward, and the speed climbs from 17 m/s (61 km/h) to 40 m/s (144 km/h) over
+  the first ~6 km.
+- Scraping a wall or column from the side bumps you off it. A fresh bump slows you 10%;
+  sliding along a wall you're already touching costs nothing.
+- Hitting a face head on ends the run. A face you clip by less than 38 cm only nudges you
+  aside, and a ledge you clip by less than 45 cm pops you up onto it.
+- Spikes end the run, and so does falling into the cyber ocean.
+- Score is metres travelled plus crystals: 100 each, 250 for gold, and a multiplier for
+  grabbing them in quick succession.
+
+## Track styles
+
+The track is built a row at a time (rows are 4 m), 240 m ahead of you. Every 1000 m the style
+changes, and difficulty (width, column density, how often gaps and spike rows come) ramps with
+total distance. All the numbers are in `src/track.js`.
+
+| Sector | Style | What's in it |
+|---|---|---|
+| 1, 4, 7… | **Ashen Canyon** | Walled corridor that steps left and right, with wall faces jutting into your path (outlined in cyan). Columns, spike strips, gaps |
+| 2, 5, 8… | **Glass Causeway** | Narrow open strip over the ocean, no walls. It wanders in small steps and forks into a side strip of gold crystals and spikes. More gaps |
+| 3, 6, 9… | **Obsidian Forest** | Wide floor with rails you can bump along, and dense black pillars |
+
+**Always passable.** Each generator carries a *safe lane*: a line through the track that
+never moves sideways faster than half your strafe speed. Columns and partial spike strips
+are never placed on it, and canyon steps only happen if the lane fits through both the old
+and the new corridor. Full-width hazards (gaps, spike rows) get clear rows before them and a
+clear landing zone after, both scaled to the speed (at 40 m/s a jump carries you ~29 m).
+`?auto` turns on an autopilot that follows the lane. Sixteen seeds each ran 33 km with it
+without dying (see Testing).
+
+## Look
+
+- **Glitter sand.** One `MeshStandardMaterial` for floor, walls and columns, drawn as a single
+  instanced mesh of stretched boxes. Its normal and roughness maps are generated at startup:
+  wind ripples, random grains, and 6% mirror-smooth tilted "glint" facets that catch the low
+  sun and the neon. Because the boxes are stretched, it's textured by world position, and
+  vertical faces get horizontal strata.
+- **Cyber ocean.** A shader plane following you: summed sine waves, a neon grid with pulses
+  travelling along it, and the sun's glint.
+- **Synth sky.** A striped sun low on the horizon dead ahead, so walls and columns are
+  silhouettes and the floor sparkles toward it. The sky also feeds the reflections (PMREM).
+- **Neon.** Edges are thin unlit boxes in one instanced mesh: cyan floor edges, orange lips at
+  every drop-off, purple wall tops, magenta column edges, red spike lines.
+- **Wind.** Streaks of blowing sand cross the canyon, and the wind sound gusts with your speed.
+- **Music.** A small WebAudio synthwave sequencer (A minor, F, C, G at 104 BPM). The drums and
+  bass come in when you run, and the arp brightens each sector.
+
+The whole scene is about 14 draw calls.
+
+## VR
+
+- Standing, `local-floor`. You ride a hover sled. The rig moves you; your head is free.
+- **Lean to strafe:** your head's sideways offset from where it was when the run started
+  (7 cm dead zone, full strafe at 25 cm). B / Y re-centres.
+- **Hop to jump:** your head rising faster than 1.1 m/s.
+- **Punch crystals:** neon rings on your hands collect any crystal within 40 cm.
+- Both options are checkboxes on the start card, saved in `localStorage`.
+- Haptics on jumps, bumps, landings, crystals and crashes. A dashboard panel below your gaze,
+  and a message board ahead for sector banners and game over.
+
+## Code
+
+```
+index.html        start card, HUD, touch buttons, import map
+about.html        the intro page for the hub
+src/config.js     BUILD stamp and feel-tuning numbers (player box, forgiveness, VR options)
+src/track.js      the generators, safe lane, events, and the speed / difficulty curves
+src/world.js      glitter sand, sky, ocean, and the instanced track view
+src/fx.js         particles, wind streaks, flash, VR text panels, the ship, hand rings
+src/input.js      XR controllers, keyboard, gamepad, touch
+src/audio.js      sequencer, wind and sound effects
+src/main.js       physics, game states, camera, HUD, the frame loop
+```
+
+The physics resolves one axis at a time against the boxes of the rows around you: sideways
+first (push out, so it's a bump), then up and down (land / hit your head), then forward (a
+hit here is head-on). It takes several substeps a frame so nothing is skipped at speed. The
+world origin shifts back every 400 m to keep floats precise. All the world-space patterns
+repeat every 400 m, so the shift doesn't show.
+
+## URL options
+
+| Option | What it does |
+|---|---|
+| `?play` | Skip the start card and start running |
+| `?idle` | With `?play`: wait at the start line |
+| `?seed=N` | A fixed track |
+| `?auto` | Autopilot along the safe lane |
+| `?stats` | fps and draw calls in the desktop HUD |
+| `?fb=0.8` | Render VR at 80% resolution |
+
+## Testing
+
+`window.__canyon` has `sim(seconds)` (runs the game at 60 Hz without drawing),
+`restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
+`sim()` is a quick soak test of the generators: 16 seeds × 900 s reached 33 km each
+without dying, through 33 sectors.
