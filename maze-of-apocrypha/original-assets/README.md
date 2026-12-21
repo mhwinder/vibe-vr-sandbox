@@ -65,9 +65,19 @@ A maxmod sound bank with 79 slots and 2 songs (music by Delorean):
     `openmpt123 --render --output-type wav --no-float module-N.mod`, then
     `oggenc -q 5 module-N.mod.wav -o module-N.ogg`.
 - `*-instrument-8352hz-*.wav`: 8-bit samples at the tracker rate, the songs' instruments.
-- `*-sfx-*.wav`: 16-bit sound effects: 31–33 at 48 kHz, 65–70 at 44.1 kHz, 71–78 at 22 kHz.
-  71–78 look like eight footstep variants. The bell and the scary sounds are among the rest;
-  they haven't been listened to and named yet.
+- **Sound effects** (16-bit), named from spectrograms, not by ear
+  (`sfx-spectrograms.png`):
+
+  | Samples | What the measurements show | Name |
+  |---|---|---|
+  | 31, 32, 33 | Fixed, unrelated high pitches (5.35 and 7.9 kHz) plus many small clicks; 1.3, 3.3, 2.8 s | **bell**: small, jingling bells |
+  | 67, 68, 69, 70 | A pitch around 700–940 Hz that glides up and down, in broadband noise; 1.3–3.2 s | **monster-moan**: a distorted voice |
+  | 65, 66 | Low and dark, a buzz near 65–100 Hz and a voice-like blob; about 1 s | **monster-growl** (less sure) |
+  | 71–78 | Eight short double impacts, 0.2–0.35 s, the same spectral shape | **footstep**: heel and toe, cut from one recording |
+
+  maxmod usually adds files in alphabetical order, and the bank's order (song 0, bells, song 1,
+  monster sounds, footsteps) fits names like `bell…`, `growl…`/`moan…`, `step…`. Whether the
+  footsteps were recorded or found can't be told from the audio.
 - `samples.csv`: every sample's format, rate, length and loop point.
 
 The other 38 slots are empty placeholders.

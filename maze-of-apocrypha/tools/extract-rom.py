@@ -27,6 +27,12 @@ TITLE_PAL, TITLE = 0x39488, 0x394AC   # 16-colour palette (4 used), 128x128 4-bi
 SOUNDBANK = 0x3B4B0                   # maxmod sound bank: "*maxmod*" header
 SCRIPT = (0x2436F0, 0x2443B9)         # '#'-terminated text blocks, 32 columns a line
 
+# Sound effects, named from spectrograms (not by ear): see original-assets/README.md.
+SFX_NAMES = {31: "bell", 32: "bell", 33: "bell",
+             65: "monster-growl", 66: "monster-growl",
+             67: "monster-moan", 68: "monster-moan", 69: "monster-moan", 70: "monster-moan",
+             **{k: "footstep" for k in range(71, 79)}}
+
 # The sheet's layout, as labelled in its bottom half.
 CELLS = [["monster", "wall", "tree", "snow-flakes"],
          ["ceiling", "floor", "treasure", "snow"]]
@@ -89,7 +95,7 @@ def audio(b, out):
         if bits == 8:
             data = bytes((x + 128) & 255 for x in data)  # WAV 8-bit is unsigned
         n = nbytes // (bits // 8)
-        kind = "instrument" if bits == 8 else "sfx"
+        kind = "instrument" if bits == 8 else SFX_NAMES.get(k, "sfx")
         name = f"{k:02d}-{kind}-{hz}hz-{n / hz:.2f}s.wav"
         with wave.open(f"{out}/{name}", "wb") as w:
             w.setnchannels(1); w.setsampwidth(bits // 8); w.setframerate(hz); w.writeframes(data)

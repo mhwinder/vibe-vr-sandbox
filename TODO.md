@@ -73,8 +73,9 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 
 - [ ] **[You]** The original jam zip, to go in `maze-of-apocrypha/original-release/` (its
       three files are already in).
-- [ ] **[Both]** Name the sound effects by ear (`original-assets/audio/`, the `sfx` files):
-      which is the bell, which are the scary sounds, footsteps.
+- [ ] **[You]** Check the sound-effect names by ear (`original-assets/audio/`): they were
+      named from spectrograms (bells 31–33, monster moans 67–70, monster growls 65–66, footsteps
+      71–78). The growls are the least certain.
 - [ ] **[You]** Listen to Delorean's two songs, converted back to MOD
       (`original-assets/audio/module-0.ogg`, `module-1.ogg`), and say if anything sounds off
       next to the DS (wrong notes, slides or volumes would point at the converter).
