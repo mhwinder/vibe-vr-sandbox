@@ -12,6 +12,9 @@ everything also runs on a desktop for testing.
 |---|---|---|---|
 | **Neon Racer** | Seated twin-jet neon racing with a tabletop track editor | [about](neon-racer/about.html) · [README](neon-racer/README.md) | [/neon-racer/](https://mhwinder.github.io/vibe-vr-sandbox/neon-racer/) |
 | **Swamp Duck** | Flap your arms to fly over an endless procedural swamp; land on the water, weave through clouds | [about](swamp-duck/about.html) · [README](swamp-duck/README.md) | [/swamp-duck/](https://mhwinder.github.io/vibe-vr-sandbox/swamp-duck/) |
+| **Neon Canyon** | Endless runner: strafe and jump down a windswept black canyon over a cyber ocean, three track styles that swap every kilometre | [about](neon-canyon/about.html) · [README](neon-canyon/README.md) | [/neon-canyon/](https://mhwinder.github.io/vibe-vr-sandbox/neon-canyon/) |
+| **Maze of Apocrypha** | *Not built yet.* A first-person maze that builds itself around you and forgets itself behind you; a remake of a 2010 DS homebrew game | [about](maze-of-apocrypha/about.html) · [README](maze-of-apocrypha/README.md) · [design](maze-of-apocrypha/DESIGN.md) | [/maze-of-apocrypha/](https://mhwinder.github.io/vibe-vr-sandbox/maze-of-apocrypha/) |
+| **Final Twenty Leagues VR** | *Not built yet.* The choose-your-path watch roguelike, in VR, reading the watch game's JSON data | [about](final-twenty-leagues/about.html) · [README](final-twenty-leagues/README.md) | [/final-twenty-leagues/](https://mhwinder.github.io/vibe-vr-sandbox/final-twenty-leagues/) |
 | **chery-winder.com in VR** | The family website as panels around you, inside VR environments built from its backgrounds | [about](chery-winder-vr/about.html) | [/engine/?page=…](https://mhwinder.github.io/vibe-vr-sandbox/engine/?page=%2Fchery-winder.com%2Findex.html) |
 
 ## Layout
@@ -25,6 +28,9 @@ vendor/three/         three.js r187 (MIT), shared
 vendor/pdfjs/         PDF.js 4.10 (Apache-2.0), for PDFs in VR
 neon-racer/           Neon Racer: index.html, src/, about.html, docs/, DESIGN.md
 swamp-duck/           Swamp Duck: index.html, src/, about.html, docs/, README.md
+neon-canyon/          Neon Canyon: index.html, src/, about.html, docs/, README.md
+maze-of-apocrypha/    Maze of Apocrypha: about.html, DESIGN.md, notes/, docs/ (game to come)
+final-twenty-leagues/ Final Twenty Leagues VR: about.html, docs/ (game to come)
 chery-winder-vr/      chery-winder.com in VR: about.html and docs/ (it runs on engine/)
 PLANNING.md           the roadmap: the hub, the VR site engine, chery-winder.com in VR
 TODO.md               the running list: chores, bugs, Quest checks, ideas

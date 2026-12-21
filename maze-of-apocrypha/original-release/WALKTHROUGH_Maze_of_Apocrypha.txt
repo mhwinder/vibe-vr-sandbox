@@ -1,0 +1,43 @@
+Maze of Apocrypha Walkthrough
+By GugloPWN
+
+This is the Walkthrough for my game Maze of Apocrypha made for the Drunken Coders Winter 2010 Competition. The hints in the game should be enough, but just in case I wrote up this little walkthrough. The game isn't all that long so here's what you have to do to see everything in the game.
+
+If you hold down the A, Y and R keys at any time during the game the current tilemap and debug variables will be printed on the bottom screen instead of the story/hints. This also screws up the in game animations for the monster and various other graphic effects not based on the tilemap.
+
+-At the title screen press start.
+-Hold forward until you are inside and hear a bell.
+-Wander the halls until you hear another bell, then stop immediately.
+-Turn around and go back, you should see a shape move left or right.
+-Follow the shape, you should have to chase it around several turns.
+-You should eventually hit a dead end then be trapped in a single tile.
+-Touch the bottom screen and the wall should fade away.
+-The next area will continue indefinitely until you face a wall and hit the touchscreen again.
+-Walk past the room with the snow falling through the skylight.
+-You should enter a room with 3 paths forward, and one back the way you came.
+-Stand in front of each of the 3 paths, scary sfx will play in front of the first 2 and the third will play a bell.
+-Go down the hallway you heard the bell play until you see only black.
+-Rotate left or right until you hear a bell.
+-Walk forward, you should hear lots of bells as you go.
+-When the bells stop rotate some more until you hear the bells again.
+-Repeat this process until you see snowflakes in the distance.
+-Wander the snowy darkness area without walking in the snow.
+-Eventually the snow will fade and you will be left on a path surrounded by darkness.
+-Walk off the path, if a path appears in front of you turn away and continue.
+-When the bell rings turn until you see a light place in the distance.
+-Walk into the light, you should see the screen fade, then be in a new space with changing light.
+-Don't walk or turn while it is dark, wander until you should find the screen red and music playing.
+-Walk to the end of the hallway and turn, a monster will be approaching.
+-Turn around and jump into the cubby on the left or right. 
+-If you are ever too close to the monster you will end up at the start of the red section.
+-From the cubby turn to face the hallway, but don't walk out yet.
+-Wait for the monster to go past. The longer you wait the further away he will be when you go to run.
+-Run out and go opposite the way the monster went.
+-Continue down the hall and turn the corner to find a large room with exits to the left and right.
+-There will be a monster to either the left or right, take the exit on the same side as the monster.
+-If you chose the correct side you will enter a dark area with 5 monsters coming toward you.
+-Turn around and walk to the light area with a chest.
+-Walk up to the chest and wait for it to open.
+-Turn around and go to the light.
+-If you turn back to see what is attacking you, you will die faster.
+-Watch as you crawl to the exit.

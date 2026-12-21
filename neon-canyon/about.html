@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Neon Canyon</title>
+  <meta name="description" content="An endless neon runner down a windswept black canyon over a cyber ocean. Strafe, jump, grab crystals." />
+  <!-- chery-winder.com look: its stylesheet and animated background, from its Pages copy -->
+  <link rel="stylesheet" href="https://mhwinder.github.io/chery-winder.com/site_style.css" />
+  <link rel="stylesheet" href="../shared/sandbox.css" />
+  <script src="https://mhwinder.github.io/chery-winder.com/javascript/animated_bg.js"></script>
+</head>
+<body style="background: linear-gradient(to top right, #FF4444 0%, #7733ff 100%);" onload="init()">
+  <div class="body_div" data-vr="about">
+    <p class="nav"><a href="../" data-vr="back">← Back to hub</a></p>
+
+    <h1 class="my_text" data-vr="title">Neon Canyon</h1>
+    <p class="my_text tagline" data-vr="tagline">An endless neon runner down a windswept black canyon over a cyber ocean. Strafe, jump, grab crystals.</p>
+
+    <img class="hero" data-vr="hero" src="docs/hero.jpg" alt="Racing down a black glitter-sand canyon toward a striped synth sun, a stepped wall ahead" />
+
+    <a class="launch" data-vr="launch" href="./">LAUNCH</a>
+
+    <section class="my_text" data-vr="gallery">
+      <h2>Screenshots</h2>
+      <div class="gallery">
+        <figure><img src="docs/causeway.jpg" alt="A narrow causeway over a neon-grid ocean, a side strip of gold crystals past spikes" /><figcaption>Glass Causeway</figcaption></figure>
+        <figure><img src="docs/forest.jpg" alt="Black pillars edged in magenta on a wide floor" /><figcaption>Obsidian Forest</figcaption></figure>
+        <figure><img src="docs/vr.jpg" alt="First person in VR: the canyon ahead, a sector banner and the dashboard below, neon rings on your hands" /><figcaption>In VR</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="my_text" data-vr="description">
+      <h2>About</h2>
+      <p>You ride a hover sled forward forever, locked to one axis. All you can do is strafe
+        left and right, and jump. The track is built just ahead of you as you go: a windswept
+        canyon of black glitter sand and grey strata that steps left and right, black columns
+        to dodge, rows of red spikes, and gaps where the floor drops away into a glowing cyber
+        ocean.</p>
+      <p>Scrape along a wall and you just bounce off it. Hit a wall face or a column head on,
+        touch a spike, or fall into the ocean, and the run is over. Crystals along the safe
+        line and over the gaps are worth points, and gold ones tucked in risky spots are worth
+        more.</p>
+      <p>Every kilometre the track changes style and the speed climbs. Ashen Canyon is walled
+        and steps from side to side. Glass Causeway is a narrow open strip over the ocean that
+        forks into side paths of gold crystals. Obsidian Forest is a wide floor packed with
+        pillars. Then the cycle starts again, faster and denser.</p>
+    </section>
+
+    <section class="my_text" data-vr="controls">
+      <h2>Controls</h2>
+      <h3>VR</h3>
+      <table>
+        <tr><td>Either stick</td><td>Strafe</td></tr>
+        <tr><td>Lean your head left / right</td><td>Strafe (can be turned off)</td></tr>
+        <tr><td>Trigger, A or X</td><td>Jump, and start a run</td></tr>
+        <tr><td>Hop</td><td>Jump (can be turned off)</td></tr>
+        <tr><td>Punch a crystal</td><td>Grab it with your hand</td></tr>
+        <tr><td>B / Y</td><td>Re-centre your lean</td></tr>
+      </table>
+      <h3>Desktop</h3>
+      <table>
+        <tr><td>A / D or ← / →</td><td>Strafe</td></tr>
+        <tr><td>Space, W or ↑</td><td>Jump, and start a run</td></tr>
+        <tr><td>Esc / P, M</td><td>Pause, mute</td></tr>
+        <tr><td>Gamepad</td><td>Stick or d-pad to strafe, A to jump</td></tr>
+        <tr><td>Touch</td><td>On-screen ◀ ▶ ▲ buttons</td></tr>
+      </table>
+    </section>
+
+    <section class="my_text" data-vr="requirements">
+      <h2>Requirements</h2>
+      <ul>
+        <li>Meta Quest 3 (Meta Quest Browser), standing, with a little room either side if you lean or hop</li>
+        <li>Desktop: keyboard or a gamepad. Phones and tablets get touch buttons</li>
+      </ul>
+    </section>
+
+    <p class="my_text build" data-vr="build">Build <span id="build">2026-12-21 · v0.1</span> · <a href="https://github.com/mhwinder/vibe-vr-sandbox/tree/main/neon-canyon">Source on GitHub</a></p>
+  </div>
+  <script type="module">
+    // Keep the stamp in step with the game's own BUILD.
+    import { BUILD } from './src/config.js';
+    document.getElementById('build').textContent = BUILD;
+  </script>
+</body>
+</html>

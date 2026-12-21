@@ -48,6 +48,21 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
+      `neon-canyon/src/track.js`):
+      - Speed and comfort: it starts at 61 km/h and climbs to 144 km/h by ~6 km
+        (`speedAt` in track.js). Is the forward rush OK in the headset, and is the top speed fun
+        or too much?
+      - Strafing: stick feel (`STRAFE`, `steerResponse`). Lean to strafe: is the 7 cm dead zone
+        and 25 cm for full strafe right, or does it fire when you just look around? (`VR.leanDead`,
+        `VR.leanFull`; turn it off on the start card.)
+      - Hop to jump: does a real hop fire reliably, and does standing up or nodding set it off?
+        (`VR.hopSpeed`.)
+      - Head-on vs glancing: do crashes feel fair? (`PLAYER.glance`, `PLAYER.mantle`.)
+      - The look: is the glitter sand sparkly enough (or too noisy) in the headset? Readability
+        of columns, the cyan-outlined wall steps, spikes and gap edges at speed.
+      - Punching crystals with your hands, and the dashboard panel's placement (below your gaze).
+      - Frame rate: `?stats` (desktop) / try `?fb=0.8` if it drops below 72.
 - [ ] **[You]** The full loop: hub → ENTER VR → card → intro → Launch → Neon Racer → back.
 - [ ] **[You]** The resumes in VR (Mike's, Steph's and the 2023 one): readable when pulled in?
 - [ ] **[You]** Bubble Breeze with the smaller bubbles, the Aquarium's bobbing fish, Old Index's sheen.
@@ -56,6 +71,42 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       tested here.
 - [ ] **[You]** Memory: browse 20+ pages back and forth and watch for slowdown.
 - [ ] **[You]** Frame rate in each environment.
+
+## Maze of Apocrypha
+
+- [ ] **[You]** The original jam zip, to go in `maze-of-apocrypha/original-release/` (its
+      three files are already in).
+- [ ] **[You]** Check the sound-effect names by ear (`original-assets/audio/`): they were
+      named from spectrograms (bells 31–33, monster moans 67–70, monster growls 65–66, footsteps
+      71–78). The growls are the least certain.
+- [ ] **[You]** Listen to Delorean's two songs, converted back to MOD
+      (`original-assets/audio/module-0.ogg`, `module-1.ogg`), and say if anything sounds off
+      next to the DS (wrong notes, slides or volumes would point at the converter).
+- [ ] **[You]** The ~2011 JS prototype zip, to go in `maze-of-apocrypha/original-2011-js/`, and
+      the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
+- [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,
+      walking toward an unseen end, VR scale, where progress leads, first gimmicks).
+- [ ] **[Both]** Decide where you can die and what "ending the same way" means (DESIGN.md).
+- [ ] **[Claude]** Build it: the walk-in opening and the generator first, then the bell and ghost.
+      Desktop and VR as equals from the start, with flashlight + notebook in VR hands.
+      Replace the mock-up pictures with real screenshots.
+
+## Final Twenty Leagues VR
+
+On hold until the watch game is open source and in the Connect IQ store, which makes its repo
+(`mhwinder/final-twenty-leagues`) public.
+
+- [ ] **[You]** Make the watch repo public (at the store release).
+- [ ] **[Both]** Pick where the data loads from. Public is enough: raw.githubusercontent.com
+      serves its files to any site, and can be pinned to the release tag so VR plays the store
+      version. Turning on Pages for the watch repo is optional: it puts the files on the same
+      site as the sandbox (add an empty `.nojekyll` so Jekyll leaves the files alone).
+      No file list is needed: the data links by id (`track/main.json` names the start
+      encounter, start biomes and bosses; each biome lists its `pool` and `nextbiome`), so
+      the engine loads `data/<kind>/<id>.json` as it needs it.
+- [ ] **[Both]** Pitch and pick what the VR version looks like (a giant watch face? the map
+      as a table? the vistas around you?) and the controls.
+- [ ] **[Claude]** Build it. Replace the watch screenshots with VR ones.
 
 ## Later
 
@@ -68,4 +119,7 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
+- [ ] **[Claude]** Neon Canyon ideas: more track styles (raised platforms and ramps, moving
+      pillars, a tunnel), boost pads and slow tiles in the spirit of the old runners, a
+      ghost of your best run, a daily seed, a leaderboard.
 - [ ] **[Claude]** Typing into a demo's text boxes from VR (trajectory.html's starting values).

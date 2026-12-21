@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maze of Apocrypha</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #c9b8a0;
+      font-family: Georgia, "Times New Roman", serif; }
+    body { display: flex; align-items: center; justify-content: center; text-align: center;
+      background: radial-gradient(ellipse at 50% 45%, #2a2018 0%, #000 60%); }
+    h1 { font-weight: normal; letter-spacing: 0.25em; font-size: 40px; margin: 0 0 10px; color: #e8d8bc; }
+    p { margin: 8px 0; }
+    a { color: #e0a860; }
+    #build { position: fixed; right: 10px; bottom: 8px; font: 11px ui-monospace, monospace; color: #554; }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>MAZE OF APOCRYPHA</h1>
+    <p>Not built yet. The way in is being dug.</p>
+    <p><a href="about.html">About</a> · <a href="https://www.youtube.com/watch?v=1BF_MIhtEFE">The DS original</a> · <a href="../">Back to hub</a></p>
+  </div>
+  <div id="build"></div>
+  <script type="module">
+    import { BUILD } from './src/config.js';
+    document.getElementById('build').textContent = BUILD;
+  </script>
+</body>
+</html>
