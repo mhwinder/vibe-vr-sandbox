@@ -9,7 +9,7 @@ and desktop (WASD + mouse look).
 One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
 [`about.html`](about.html). **Status:** project page only; the game isn't built yet.
 
-- **The DS original:** [video on YouTube](https://www.youtube.com/results?search_query=Maze+of+Apocrypha+DS+Homebrew+GugloPWN) (search link until the exact URL is in) ·
+- **The DS original:** [video on YouTube](https://www.youtube.com/watch?v=1BF_MIhtEFE) ·
   [GameBrew page](https://gamebrew.org/wiki/Maze_of_Apocrypha). First place, Drunken Coders
   Winter 2010 coding compo.
 - **[DESIGN.md](DESIGN.md):** goals, the owner's decisions, the feel, the original algorithm and

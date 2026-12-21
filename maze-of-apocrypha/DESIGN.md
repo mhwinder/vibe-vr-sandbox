@@ -139,6 +139,19 @@ Each gimmick runs in stages: **setup → reveal → lead → trap → payoff**. 
 - **Walk outside the light.** Smooth movement makes this work better than on the DS. It needs a room-sized open floor rather than one-tile corridors.
 - **Walk only while it's light.** Count distance from the stick or keys, not head movement, or VR players' natural swaying will count as walking in the dark. Keep the flashing slow or use fades: rapid strobing can trigger seizures, and it's worse in a headset. A common guideline is no more than three flashes per second.
 
+### Added 2026-12-21, later
+
+- **Two modes.** A **classic mode** that captures the original gimmicks, and a **reimagined mode**
+  with updated ones (where the desktop/VR differences and the new ideas above live).
+- **Original assets.** The owner is extracting the original textures and audio from the ROM.
+  New 3D meshes will be built, inspired by them. From memory, the textures were one big sheet of
+  equal-sized tiles (which probably suited the DS's video memory): title text, floor, wall,
+  ceiling, snow ground, snowflakes, ghost, chest, tree. (That's nine names for what was
+  remembered as eight slots; the sheet will settle it.)
+- **The original script.** The owner is also getting the script: the narration for every
+  original gimmick, with escalating hints. At least two levels, a subtle hint and the direct
+  answer, maybe an intermediate clue between them.
+
 ### The light and the text (proposals for the 2026-12-21 decisions)
 
 - **The era picks the pair.** Each respawn's person comes from an era, and the era decides what
