@@ -71,9 +71,13 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 
 ## Maze of Apocrypha
 
-- [ ] **[You]** The original texture sheet and audio, extracted from the ROM, for
-      `maze-of-apocrypha/original-assets/`.
-- [ ] **[You]** The original script: narration for each gimmick and its escalating hints.
+- [ ] **[You]** The original jam zip, to go in `maze-of-apocrypha/original-release/`. (The ROM
+      and walkthrough are in; the release README is held back for now because it has your
+      email address in it.)
+- [ ] **[Both]** Name the sound effects by ear (`original-assets/audio/`, the `sfx` files):
+      which is the bell, which are the scary sounds, footsteps.
+- [ ] **[Claude]** Make Delorean's two songs playable: convert maxmod's `.mas` modules to
+      `.it`/`.xm`, or record them from an emulator.
 - [ ] **[You]** The ~2011 JS prototype zip, to go in `maze-of-apocrypha/original-2011-js/`, and
       the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
 - [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,

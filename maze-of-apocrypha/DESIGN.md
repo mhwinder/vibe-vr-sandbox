@@ -146,11 +146,28 @@ Each gimmick runs in stages: **setup → reveal → lead → trap → payoff**. 
 - **Original assets.** The owner is extracting the original textures and audio from the ROM.
   New 3D meshes will be built, inspired by them. From memory, the textures were one big sheet of
   equal-sized tiles (which probably suited the DS's video memory): title text, floor, wall,
-  ceiling, snow ground, snowflakes, ghost, chest, tree. (That's nine names for what was
-  remembered as eight slots; the sheet will settle it.)
+  ceiling, snow ground, snowflakes, ghost, chest, tree. **Confirmed from the ROM:** the sheet
+  is eight 64×64 textures (monster, wall, tree, snow-flakes / ceiling, floor, treasure, snow);
+  the title text is a separate 128×128 texture. See `original-assets/README.md`.
 - **The original script.** The owner is also getting the script: the narration for every
   original gimmick, with escalating hints. At least two levels, a subtle hint and the direct
-  answer, maybe an intermediate clue between them.
+  answer, maybe an intermediate clue between them. **Confirmed from the ROM:** three hints
+  per section (subtle, closer, outright), after a story passage from a narrator who watches
+  The Maze from outside. All of it is in `original-assets/script.md`.
+- **What the original script adds to the plans above** (observations, not decisions):
+  - **The ending already fits the respawns.** The narrator met "a man who escaped The Maze. He
+    told me the story... As he lay dying at its door." Every new person, from any era, can end
+    the same way: out, and dying at the door, with the story passed on.
+  - **The narrator is the notebook's voice** in both modes: an outsider warning you off. In the
+    reimagined mode, each era could have its own watcher, or the same one, who never ages.
+  - **The three hints per section** map straight onto escalating hints in the held notebook
+    (and on desktop): ask for a hint, get the next one.
+  - **The 2010 sections** were: the bell and the shadow; trapped in one tile; the tunnel of
+    lies; the three-exit room; pitch black (follow the bells); the snowy darkness (avoid the
+    snow); the Path (don't follow it); the changing light (only move in the light); and the red
+    section (hide from the monster in a cubby, choose the exit on its side, open the chest, walk
+    to the light while something attacks you). That last one, and the snow, aren't in the
+    gimmick list at the top of these notes.
 
 ### The light and the text (proposals for the 2026-12-21 decisions)
 

@@ -18,8 +18,17 @@ One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
   prototype: tile codes, how its generator works, the sideways bug, and mapping its
   coordinates onto three.js.
 
+## The original game
+
+- **[original-release/](original-release/):** the DS ROM and the walkthrough from the 2010
+  jam release.
+- **[original-assets/](original-assets/README.md):** its textures, sounds and script, pulled out
+  by `tools/extract-rom.py`. The whole script, by section with its three hints, is in
+  [original-assets/script.md](original-assets/script.md).
+
 ## Still to bring in
 
+- The original jam zip, as submitted.
 - `original-2011-js/`: the ~2011 prototype (the zip from the brainstorm; `scripts/map.js` is missing from it).
 - `tools/sim-2011-generator.js`: the headless simulator the code review's numbers came from.
 
@@ -33,4 +42,7 @@ docs/             pictures: ds-title.png is the DS top screen (from GameBrew's s
                   ds-title.jpg the same at 16:9; hero.jpg, dead.jpg are three.js mock-ups
 DESIGN.md         design notes
 notes/            the 2011 code review
+original-release/ the 2010 DS ROM and walkthrough
+original-assets/  textures, sounds and script from the ROM
+tools/            extract-rom.py
 ```
