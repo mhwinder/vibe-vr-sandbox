@@ -22,6 +22,22 @@ These notes come out of a brainstorming chat in December 2026. Nothing has been 
 - **Approximation is fine** for both the generator and the gimmicks.
 - **Next step:** build the project in a new chat, starting from these notes.
 
+### Added 2026-12-21
+
+- **Desktop is a full version, not a fallback.** It must be fully playable with no compromise:
+  standard WASD + mouse look. Any gimmick that only works in VR is cut or replaced with a
+  keyboard-and-mouse gimmick. The two versions don't need identical gimmicks.
+- **The game detects the input and adapts.** It shows and sends content to suit desktop or VR
+  (which gimmicks run, how narration appears, which prompts and controls it describes).
+- **Narration is held in your hands in VR.** On the DS, the top screen was the 3D view and the
+  bottom screen was narration. In VR, one hand holds the light source and the other holds the
+  text: a **flashlight and a notebook** with the story in it.
+  - *Stretch goal:* more pairs, such as **torch and parchment**, **lantern and journal**, or a
+    **cellphone** that is both the light and the text in one hand.
+- **Death and respawn.** In the original you could die in various places. Here, on respawn
+  you're a different person in the maze, who could be from any era, always chasing the same
+  legend and always ending the same way.
+
 ---
 
 ## The feel (the core)
@@ -123,6 +139,29 @@ Each gimmick runs in stages: **setup → reveal → lead → trap → payoff**. 
 - **Walk outside the light.** Smooth movement makes this work better than on the DS. It needs a room-sized open floor rather than one-tile corridors.
 - **Walk only while it's light.** Count distance from the stick or keys, not head movement, or VR players' natural swaying will count as walking in the dark. Keep the flashing slow or use fades: rapid strobing can trigger seizures, and it's worse in a headset. A common guideline is no more than three flashes per second.
 
+### The light and the text (proposals for the 2026-12-21 decisions)
+
+- **The era picks the pair.** Each respawn's person comes from an era, and the era decides what
+  they carry: torch and parchment (medieval), lantern and journal (Victorian), flashlight and
+  notebook (the 1980s), cellphone (today). The stretch goal and the respawn idea become one
+  feature, and the first glance at your hands tells you who you are this time.
+- **The light is the lantern from the tech notes,** but held: a spotlight from the hand in VR,
+  so where you point it is a choice separate from where you look. On desktop it follows the
+  view (a held item drawn low in one corner), or lags slightly behind the mouse for weight.
+- **Desktop narration:** the held text is drawn in first person too, low on screen. Raise it
+  with a key or the right mouse button to read; new text gives a cue (a page rustle, a
+  phone buzz) so you know to look. Reading means lowering your view of the maze, which is the
+  DS's two screens turned into a choice.
+- **VR narration:** raise the notebook hand to read. It's a canvas texture on a page that turns,
+  readable at arm's length. New text gets the same cue, plus a small haptic buzz.
+- **Same story, different voice.** The legend's narration is the same beats each life, but
+  written in the voice and medium of each era (a scrawl on parchment, a diary entry, a text
+  message), and earlier lives can leave traces: the previous person's notebook on the floor.
+- **Gimmicks by input:** where a gimmick leans on VR (reaching out to touch a wall, head-tracked
+  audio, leaning, swaying), the desktop version gets its own: a click on the crosshaired wall,
+  headphone audio steered by mouse turn, holding still with the mouse released, and so on.
+  Every gimmick is written with both versions in mind from the start.
+
 ### Tech direction
 
 - **three.js, with WebXR for the Quest.** The user had a working three.js demo back in the day but couldn't get the first-person view right.
@@ -137,4 +176,6 @@ Each gimmick runs in stages: **setup → reveal → lead → trap → payoff**. 
 - **The three-exit room:** how long a look counts as "looking down" an exit.
 - **VR scale:** corridor width and ceiling height.
 - **The progress integer:** does it lead to an ending, or does it just climb?
+- **Deaths:** where can you die, and what is "ending the same way" (the legend's ending, reached
+  by every person, or every life ending in the same place)?
 - **Which gimmicks to bring back first,** and which new ones to invent using the "break an assumption" pattern.

@@ -77,7 +77,9 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       the `sim-2011-generator.js` tool if you have it, for `maze-of-apocrypha/tools/`.
 - [ ] **[Both]** Settle the open questions in `maze-of-apocrypha/DESIGN.md` (forgetting mode,
       walking toward an unseen end, VR scale, where progress leads, first gimmicks).
+- [ ] **[Both]** Decide where you can die and what "ending the same way" means (DESIGN.md).
 - [ ] **[Claude]** Build it: the walk-in opening and the generator first, then the bell and ghost.
+      Desktop and VR as equals from the start, with flashlight + notebook in VR hands.
       Replace the mock-up pictures with real screenshots.
 
 ## Later
