@@ -1,9 +1,9 @@
 // NEON CANYON: bootstrap, physics and the frame loop.
 import * as THREE from 'three';
-import { BUILD, PLAYER, VR, VIEW } from './config.js';
-import { Track, ROW, STRAFE, JUMP_V, GRAVITY, speedAt, sectorOf, C } from './track.js';
-import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX } from './world.js';
-import { Particles, Wind, Flash, Panel, makeShip, makeGlove } from './fx.js';
+import { BUILD, PLAYER, VIBE, BOOST, VR, VIEW } from './config.js';
+import { Track, ROW, STRAFE, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
+import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, hueFog } from './world.js';
+import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
 import { Input } from './input.js';
 import { Synth } from './audio.js';
 
@@ -11,7 +11,9 @@ const params = new URLSearchParams(location.search);
 const HW = PLAYER.halfWidth, PH = PLAYER.height, HD = PLAYER.halfDepth;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const BEST_KEY = 'neon-canyon-best';
+const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
+const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE OCEAN', vibe: 'OUT OF VIBE' };
+const mod1 = v => ((v % 1) + 1) % 1;
 
 class Game {
   constructor() {
@@ -78,8 +80,8 @@ class Game {
     this.audio = new Synth();
 
     // VR panels: a dashboard below your gaze and a message board ahead
-    this.hud = new Panel(1024, 192, 1.1, 0.206);
-    this.hud.mesh.position.set(0, 0.95, -1.5);
+    this.hud = new Dash(1.1);
+    this.hud.mesh.position.set(0, 0.92, -1.5);
     this.hud.mesh.rotation.x = -0.5;
     this.msg = new Panel(1024, 560, 2.2, 1.2);
     this.msg.mesh.position.set(0, 1.7, -3.4);
@@ -94,6 +96,7 @@ class Game {
     this.last = performance.now();
     this.paused = false;
     this.auto = params.has('auto');
+    this.autoBoost = params.get('auto') !== 'noboost';
     this.state = 'ready';
     this.head = { prevY: null, vy: 0, baseY: 1.6, zeroX: 0, cd: 0 };
     this.camX = 0;
@@ -115,8 +118,14 @@ class Game {
     this.track = new Track(this.seed);
     this.origin = 0;
     this.P = { s: 1, x: 0, y: 0, vx: 0, vy: 0, speed: 0, grounded: true, coyote: 0, jumpBuf: 0, bumpCd: 0, wallT: 1, airT: 0 };
-    this.crystals = 0; this.bonus = 0; this.combo = 0; this.comboT = 0;
+    this.crystals = 0; this.bonus = 0; this.combo = 0; this.missed = 0;
+    this.vibe = 100;
+    this.charge = 0;        // boost crystals banked, up to BOOST.fill
+    this.boostT = 0;        // seconds of boost left
+    this.tailT = 0;         // seconds since it ran out, while the shield still holds
+    this.shield = false;    // smashing and gliding: the boost, plus a moment to come down safely
     this.sector = 0;
+    this.setHue(hueOf(0) / 360);
     this.deathKind = '';
     this.track.ensure(VIEW.aheadRows);
     this.ship.visible = true;
@@ -134,6 +143,27 @@ class Game {
     this.setOverMsg(null);
   }
 
+  // Turns the whole world's colours. hueT is where it's heading; tickHue eases it there.
+  setHue(turns) {
+    this.hueT = turns;
+    HUE.value = turns;
+    this.applyFogHue();
+  }
+
+  tickHue(dt) {
+    let d = mod1(this.hueT - HUE.value);
+    if (d > 0.5) d -= 1;    // the short way round
+    if (d === 0) return;
+    const step = dt / 6;    // a third of the wheel takes 2 seconds
+    HUE.value = Math.abs(d) <= step ? this.hueT : mod1(HUE.value + Math.sign(d) * step);
+    this.applyFogHue();
+  }
+
+  applyFogHue() {
+    hueFog(this.scene.fog.color, HUE.value);
+    this.renderer.setClearColor(this.scene.fog.color);
+  }
+
   score() { return Math.floor(this.P.s) + this.bonus; }
 
   die(kind) {
@@ -146,6 +176,10 @@ class Game {
       this.fx.burst(140, P.x, -6, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 });
       this.flash.hit(0x00f0ff, 0.5);
       this.input.pulse(0.8, 200);
+    } else if (kind === 'vibe') {
+      this.audio.powerDown();
+      this.flash.hit(C.purple, 0.6);
+      this.input.pulse(0.6, 500);
     } else {
       this.audio.crash();
       this.ship.visible = false;
@@ -190,12 +224,18 @@ class Game {
   step(h) {
     const P = this.P;
     const rows = this.near(P.s);
+    const smash = (row, b) => {
+      if (!this.shield || !b.column) return false;
+      this.smash(row, b);
+      return true;
+    };
 
     // across: walls and columns shove you sideways
     P.x += P.vx * h;
     for (const row of rows) for (const b of row.solids) {
       if (!this.hits(b, P.x, P.y, P.s)) continue;
       const pl = (P.x + HW) - b.x0, pr = b.x1 - (P.x - HW);
+      if (smash(row, b)) continue;
       const v = Math.abs(P.vx);
       if (pl < pr) { P.x -= pl + 1e-4; this.bump(v, P.x + HW, 1); } else { P.x += pr + 1e-4; this.bump(v, P.x - HW, -1); }
       P.vx = 0;
@@ -210,6 +250,7 @@ class Game {
       if (P.vy <= 0) { P.y = b.y1; landed = true; } else P.y = b.y0 - PH;
       P.vy = 0;
     }
+    if (this.shield && P.vy <= 0 && P.y <= 0) { P.y = 0; P.vy = 0; landed = true; }   // glide over gaps
     if (landed && !P.grounded && P.airT > 0.25) { this.audio.bump(2.5); this.input.pulse(0.3, 40); }
     P.grounded = landed;
     P.airT = landed ? 0 : (P.airT || 0) + h;
@@ -218,54 +259,152 @@ class Game {
     P.s += P.speed * h;
     for (const row of rows) for (const b of row.solids) {
       if (!this.hits(b, P.x, P.y, P.s)) continue;
+      if (smash(row, b)) continue;
       const up = b.y1 - P.y;
       if (up > 0 && up < PLAYER.mantle) { P.y = b.y1; P.vy = Math.max(0, P.vy); continue; }
       const pl = (P.x + HW) - b.x0, pr = b.x1 - (P.x - HW);
-      if (Math.min(pl, pr) < PLAYER.glance) {
+      if (this.shield || Math.min(pl, pr) < PLAYER.glance) {
         if (pl < pr) P.x -= pl + 1e-3; else P.x += pr + 1e-3;
         this.bump(6, P.x, pl < pr ? 1 : -1);
       } else { this.die('crash'); return; }
     }
 
-    for (const row of rows) for (const hz of row.hazards) {
+    if (!this.shield) for (const row of rows) for (const hz of row.hazards) {
       if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die('spikes'); return; }
     }
     if (P.y < PLAYER.deathY) this.die('fall');
   }
 
+  // ── boost ───────────────────────────────────────────────────────────────────
+
+  get boostReady() { return this.charge >= BOOST.fill && !this.shield; }
+
+  fireBoost() {
+    const P = this.P;
+    if (!this.boostReady || P.y < -0.5) return;
+    this.charge = 0;
+    this.boostT = BOOST.time;
+    this.shield = true;
+    P.y = Math.max(0, P.y);
+    this.audio.boost();
+    this.flash.hit(C.green, 0.3);
+    this.input.pulse(0.9, 250);
+  }
+
+  tickBoost(dt) {
+    if (!this.shield) return;
+    const P = this.P;
+    this.boostT = Math.max(0, this.boostT - dt);
+    this.tailT = this.boostT > 0 ? 0 : this.tailT + dt;
+    // the shield holds until you're back at normal speed with a clear bit of floor in front
+    if (this.boostT <= 0 && P.speed <= speedAt(P.s) + 0.5 && this.clearAhead()) { this.shield = false; return; }
+    if (this.time - (this.trailT || 0) > 0.03) {
+      this.trailT = this.time;
+      this.fx.burst(3, P.x + (Math.random() - 0.5) * 0.8, P.y + 0.3, -(P.s - this.origin) + 1, C.green, 2, { life: 0.5, grav: 0 });
+    }
+    this.guide();
+  }
+
+  clearAhead() {
+    const P = this.P, far = P.s + HD + P.speed * 0.5;
+    // don't wait long for a clear spot among dense columns
+    const close = P.s + HD + P.speed * (this.tailT < 1.5 ? 0.3 : 0.15);
+    for (let i = Math.floor((P.s - HD) / ROW); i <= Math.floor(far / ROW); i++) {
+      const row = this.track.rows.get(i);
+      if (!row) continue;
+      if (!row.floor.some(f => P.x - HW > f[0] && P.x + HW < f[1])) return false;
+      if (row.hazards.some(h => h.s1 > P.s - HD && h.s0 < far && P.x + HW > h.x0 && P.x - HW < h.x1)) return false;
+      if (row.solids.some(b => b.column && b.s1 > P.s - HD && b.s0 < close && P.x + HW > b.x0 && P.x - HW < b.x1)) return false;
+    }
+    return true;
+  }
+
+  // Walls can't be smashed, so while boosting you're steered round the ones that jut into your
+  // path. Once the boost has run out you're steered back over the floor too, to come down on it.
+  guide() {
+    const P = this.P;
+    let lo = -1e9, hi = 1e9;
+    for (let i = Math.floor(P.s / ROW); i * ROW < P.s + P.speed * 0.7; i++) {
+      const row = this.track.rows.get(i);
+      if (!row || (!row.walls && this.boostT > 0)) continue;
+      const a = row.eL + HW + 0.2, b = row.eR - HW - 0.2;
+      if (Math.max(lo, a) > Math.min(hi, b)) break;
+      lo = Math.max(lo, a); hi = Math.min(hi, b);
+      const t = Math.max(0.1, (row.s0 - P.s - HD) / P.speed - 0.05);
+      if (P.x < a) P.vx = Math.max(P.vx, Math.min(16, (a - P.x) / t));
+      if (P.x > b) P.vx = Math.min(P.vx, Math.max(-16, (b - P.x) / t));
+    }
+  }
+
+  smash(row, b) {
+    const P = this.P;
+    this.track.smash(row, b);
+    this.audio.bump(8);
+    this.input.pulse(0.7, 60);
+    const x = (b.x0 + b.x1) / 2, z = -((b.s0 + b.s1) / 2 - this.origin);
+    const drift = { x: 0, z: -P.speed * 0.7 };
+    this.fx.burst(40, x, P.y + 1, z, C.magenta, 9, { life: 0.9, grav: 8, drift });
+    this.fx.burst(20, x, P.y + 2.5, z, C.green, 7, { life: 0.8, grav: 8, drift });
+  }
+
+  // ── crystals ────────────────────────────────────────────────────────────────
+
+  miss(c) {
+    c.missed = true;
+    if (c.kind !== 'cyan' || this.shield) return;
+    this.missed++;
+    this.combo = 0;
+    this.vibe = Math.max(0, this.vibe - VIBE.miss);
+    if (this.vibe <= 0) { this.die('vibe'); return; }
+    this.audio.miss();
+    this.flash.hit(C.purple, 0.16);
+    this.input.pulse(0.5, 90);
+  }
+
   collect(c) {
     c.alive = false;
     this.crystals++;
-    this.combo = this.comboT > 0 ? this.combo + 1 : 0;
-    this.comboT = 2.5;
-    this.bonus += (c.gold ? 250 : 100) * (1 + Math.min(4, Math.floor(this.combo / 4)));
-    this.audio.crystal(this.combo, c.gold);
+    this.bonus += (c.kind === 'gold' ? 250 : 100) * this.mult();
+    this.combo++;
+    this.vibe = Math.min(100, this.vibe + VIBE[c.kind]);
+    if (c.kind === 'boost' && this.charge < BOOST.fill) {
+      this.charge++;
+      if (this.charge === BOOST.fill) this.audio.boostReady();
+    }
+    this.audio.crystal(this.combo, c.kind === 'gold');
     this.flash.hit(c.c, 0.08);
     this.input.pulse(0.35, 30);
     this.fx.burst(30, c.x, c.y, -(c.s - this.origin), c.c, 5, { life: 0.6, grav: 2 });
   }
 
-  crystalsNear(dt) {
+  // x2 after 4 crystals without missing a cyan one, up to x5
+  mult() { return 1 + Math.min(4, Math.floor(this.combo / 4)); }
+
+  // from: where you were at the start of the frame, so none are skipped at speed
+  crystalsNear(from) {
     const P = this.P, hands = [];
     if (this.xr) for (const h of this.input.hands) if (h.connected) {
       h.ray.getWorldPosition(_w);
       hands.push({ x: _w.x, y: _w.y, s: this.origin - _w.z });
     }
     for (const row of this.near(P.s)) for (const c of row.crystals) {
-      if (!c.alive) continue;
-      const dx = c.x - P.x, dy = c.y - (P.y + 0.6), ds = c.s - P.s;
+      if (!c.alive || c.missed) continue;
+      const off = (s0, s1) => (c.s < s0 ? c.s - s0 : c.s > s1 ? c.s - s1 : 0);
+      const dx = c.x - P.x, dy = c.y - (P.y + 0.6), ds = off(from, P.s);
       if (dx * dx + dy * dy + ds * ds < 1.1 * 1.1) { this.collect(c); continue; }
       for (const h of hands) {
-        const ex = c.x - h.x, ey = c.y - h.y, es = c.s - h.s;
+        const ex = c.x - h.x, ey = c.y - h.y, es = off(h.s - (P.s - from), h.s);
         if (ex * ex + ey * ey + es * es < VR.punchRadius * VR.punchRadius) { this.collect(c); break; }
       }
+      if (c.alive && c.s < P.s - 1.3) { this.miss(c); if (this.state !== 'run') return; }
     }
-    this.comboT -= dt;
   }
 
-  // ?auto: follows the generator's safe lane and jumps gaps and spike rows. For soak tests.
+  // ?auto: follows the generator's safe lane, jumps gaps and spike rows, and fires every boost
+  // (?auto=noboost doesn't). For soak tests.
   autopilot() {
     const P = this.P;
+    if (this.autoBoost) this.fireBoost();
     const ahead = this.track.rows.get(Math.floor((P.s + 3) / ROW));
     const lane = ahead ? ahead.lane : P.x;
     const lead = 1 + P.speed * 0.1;
@@ -302,9 +441,13 @@ class Game {
     if (this.auto && this.state === 'run') steer = this.autopilot();
 
     if (this.state !== 'run') return;
+    if (inp.boostPressed()) this.fireBoost();
     P.vx += (steer * STRAFE - P.vx) * Math.min(1, dt * PLAYER.steerResponse);
-    const target = speedAt(P.s);
-    P.speed = P.speed < target ? Math.min(target, P.speed + PLAYER.recover * dt) : target;
+    this.tickBoost(dt);
+    const boosting = this.boostT > 0;
+    const target = speedAt(P.s) * (boosting ? BOOST.speed : 1);
+    P.speed = P.speed < target ? Math.min(target, P.speed + (boosting ? BOOST.up : PLAYER.recover) * dt)
+      : Math.max(target, P.speed - BOOST.down * dt);
     P.bumpCd -= dt;
     P.wallT = (P.wallT ?? 1) + dt;
     P.coyote = P.grounded ? PLAYER.coyote : P.coyote - dt;
@@ -314,14 +457,16 @@ class Game {
       this.jumps = (this.jumps || 0) + 1;
       this.audio.jump(); inp.pulse(0.2, 25);
     }
+    const from = P.s;
     const n = Math.max(1, Math.ceil(P.speed * dt / 0.25));
     for (let i = 0; i < n && this.state === 'run'; i++) this.step(dt / n);
-    if (this.state === 'run') this.crystalsNear(dt);
+    if (this.state === 'run') this.crystalsNear(from);
 
     const sec = sectorOf(P.s);
     if (sec.idx !== this.sector) {
       this.sector = sec.idx;
       this.audio.level = sec.idx;
+      this.hueT = hueOf(sec.idx) / 360;
       this.audio.sector();
       this.showBanner(`SECTOR ${sec.idx + 1} · ${sec.gen.name}`);
     }
@@ -347,6 +492,7 @@ class Game {
     if (inp.right.bPressed || inp.left.bPressed) this.head.zeroX = this.camera.position.x;
 
     this.update(dt);
+    this.tickHue(dt);
     if (this.state === 'dying') {
       this.dyingT += dt;
       P.speed *= Math.max(0, 1 - dt * 3);
@@ -394,6 +540,7 @@ class Game {
     s.rotation.x = clamp(P.vy * 0.025, -0.25, 0.25);
     const pool = this.ship.userData.pool;
     pool.visible = s.visible && P.grounded;
+    if (this.shield !== this.shipBoost) { this.shipBoost = this.shield; s.userData.setBoost(this.shield); }
   }
 
   placeDesktopCamera(dt) {
@@ -403,7 +550,7 @@ class Game {
     this.rig.updateMatrixWorld(true);
     cam.lookAt(_v.set(P.x, P.y * 0.5 + 0.9, this.rig.position.z - 14));
     const fov = 72 + Math.max(0, P.speed - 17) * 0.35;
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix(); }
   }
 
   // ── HUD, banners and messages ──────────────────────────────────────────────
@@ -422,9 +569,21 @@ class Game {
   setOverMsg(on) {
     const el = document.getElementById('center');
     if (!on) { el.textContent = ''; return; }
-    const why = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE CYBER OCEAN' }[this.deathKind] || 'GAME OVER';
+    const why = DEATHS[this.deathKind] || 'GAME OVER';
     el.innerHTML = `<b>${why}</b><br>${this.score().toLocaleString()} pts · ${Math.floor(this.P.s)} m · ${this.crystals} crystals<br>` +
       `${this.newBest ? 'NEW BEST!' : 'best ' + this.best.toLocaleString()}<br><span class="small">Space / tap jump to run again</span>`;
+  }
+
+  // What the vibe and boost gauges say, for both the dashboard and the desktop HUD.
+  gauges() {
+    const blink = Math.sin(this.time * 12) > 0;
+    const xr = this.xr, touch = document.body.classList.contains('touch');
+    const low = this.vibe <= VIBE.low;
+    const vibe = { label: 'VIBE', v: this.vibe / 100, color: low ? (blink ? '#ff1f4b' : '#ff8a9e') : '#00f0ff', note: `${Math.round(this.vibe)}%` };
+    const boost = { label: 'BOOST', v: this.charge / BOOST.fill, color: '#4dff5a', note: `${this.charge}/${BOOST.fill}` };
+    if (this.shield) { boost.v = this.boostT / BOOST.time; boost.note = 'GO!'; }
+    else if (this.boostReady) { boost.note = xr ? 'SQUEEZE GRIP' : touch ? 'TAP ⚡' : 'SHIFT'; if (blink) boost.color = '#e8ffe0'; }
+    return [vibe, boost];
   }
 
   updateHud(dt) {
@@ -434,22 +593,31 @@ class Game {
     if (this.fpsAcc > 0.5) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; }
     const sc = this.score();
     const sec = sectorOf(P.s);
-    const line = `${sc.toLocaleString()} PTS   ${Math.floor(P.s)} m   ◆ ${this.crystals}   ${Math.round(P.speed * 3.6)} km/h`;
-    const dom = document.getElementById('hud');
-    dom.textContent = `${line}\nSECTOR ${sec.idx + 1} · ${sec.gen.name}${params.has('stats') ? `\n${this.fps.toFixed(0)} fps · ${this.renderer.info.render.calls} draws` : ''}`;
+    const pts = `${sc.toLocaleString()} PTS${this.mult() > 1 ? ` ×${this.mult()}` : ''}`;
+    const stats = `S${sec.idx + 1} · ${Math.floor(P.s).toLocaleString()} m · ◆ ${this.crystals} · ${Math.round(P.speed * 3.6)} km/h`;
+    const gauges = this.gauges();
+    this.audio.setVibe(this.state === 'dying' && this.deathKind !== 'vibe' ? 1 : this.vibe / 100);
+    gauges.forEach((b, i) => {
+      const el = this.gaugeEls[i];
+      el.style.color = b.color;
+      el.children[0].textContent = b.label; el.children[1].textContent = b.note;
+      el.children[2].firstElementChild.style.width = `${b.v * 100}%`;
+    });
+    const dom = document.getElementById('stats');
+    dom.textContent = `${pts}\n${stats}\n${sec.gen.name}${params.has('stats') ? `\n${this.fps.toFixed(0)} fps · ${this.renderer.info.render.calls} draws` : ''}`;
 
     this.hud.mesh.visible = xr && this.state !== 'ready';
-    if (this.hud.mesh.visible) this.hud.lines([line, `SECTOR ${sec.idx + 1} · ${sec.gen.name}`], { top: 78, size: 46, lh: 62 });
+    if (this.hud.mesh.visible) this.hud.draw(dt, pts, stats, gauges);
 
     let lines = null;
-    if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Grab crystals with your hands', 'B / Y: re-centre lean'];
+    if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Grab cyan crystals to keep your vibe', '3 green ones: squeeze a grip to BOOST', 'B / Y: re-centre lean'];
     else if (this.state === 'over') {
-      const why = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE OCEAN' }[this.deathKind] || 'GAME OVER';
+      const why = DEATHS[this.deathKind] || 'GAME OVER';
       lines = [`# ${why}`, `${sc.toLocaleString()} pts · ${Math.floor(P.s)} m`, `${this.crystals} crystals`, this.newBest ? 'NEW BEST!' : `best ${this.best.toLocaleString()}`, 'Pull a trigger to run again'];
     } else if (this.banner.t > 0) lines = [`# ${this.banner.text.split(' · ')[0]}`, this.banner.text.split(' · ')[1] || ''];
     else if (this.paused) lines = ['# PAUSED'];
     this.msg.mesh.visible = xr && !!lines;
-    if (this.msg.mesh.visible) this.msg.lines(lines, { top: 120, size: 44, lh: 66, big: 78 });
+    if (this.msg.mesh.visible) this.msg.lines(lines, { top: 112, size: 44, lh: 62, big: 78 });
   }
 
   onResize() {
@@ -464,6 +632,7 @@ class Game {
     const deskBtn = document.getElementById('enter-desktop');
     const status = document.getElementById('xr-status');
     document.getElementById('build').textContent = BUILD;
+    this.gaugeEls = [...document.querySelectorAll('#gauges .gauge')];
     const hop = document.getElementById('opt-hop'), lean = document.getElementById('opt-lean');
     hop.checked = this.opts.hop; lean.checked = this.opts.lean;
     const save = () => { this.opts.hop = hop.checked; this.opts.lean = lean.checked; localStorage.setItem('neon-canyon-opts', JSON.stringify(this.opts)); };
@@ -519,7 +688,7 @@ window.addEventListener('DOMContentLoaded', () => {
       game: g,
       get P() { return g.P; },
       get state() { return g.state; },
-      teleport(s, x = null) { g.P.s = s; if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.aheadRows); },
+      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.aheadRows); },
       // run the game without drawing, at a fixed 60 Hz, for soak tests
       sim(seconds) {
         const dt = 1 / 60;
@@ -529,7 +698,7 @@ window.addEventListener('DOMContentLoaded', () => {
           g.track.ensure(pr + VIEW.aheadRows); g.track.prune(pr - VIEW.behindRows);
           while (g.P.s - g.origin > VIEW.rebase) g.origin += VIEW.rebase;
         }
-        return { state: g.state, kind: g.deathKind, s: g.P.s, x: g.P.x, y: g.P.y, crystals: g.crystals };
+        return { state: g.state, kind: g.deathKind, s: g.P.s, x: g.P.x, y: g.P.y, crystals: g.crystals, missed: g.missed, vibe: g.vibe };
       },
       restart(seed) { g.newRun(seed); g.state = 'ready'; g.start(); },
     };

@@ -33,7 +33,10 @@ export class Synth {
     this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.6;
     this.master.connect(comp);
 
-    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.master);
+    this.music = ctx.createGain(); this.music.gain.value = 0.55;
+    // the music goes muffled as your vibe runs down
+    this.vibeF = ctx.createBiquadFilter(); this.vibeF.type = 'lowpass'; this.vibeF.frequency.value = 18000;
+    this.music.connect(this.vibeF); this.vibeF.connect(this.master);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(this.master);
 
     // Echo bus for arps and pings.
@@ -72,6 +75,13 @@ export class Synth {
     const gust = 0.5 + 0.5 * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 1);
     this.windG.gain.setTargetAtTime(0.03 + speed * 0.0035 * (0.6 + gust * 0.6), now, 0.2);
     this.windF.frequency.setTargetAtTime(300 + speed * 18 + gust * 500, now, 0.2);
+  }
+
+  // v: 0 (out of vibe) to 1 (full). Clear above 60%, then closing down.
+  setVibe(v) {
+    if (!this.ctx) return;
+    const k = Math.min(1, v / 0.6);
+    this.vibeF.frequency.setTargetAtTime(350 * Math.pow(18000 / 350, k), this.ctx.currentTime, 0.15);
   }
 
   schedule() {
@@ -193,6 +203,41 @@ export class Synth {
       g.connect(this.sfx); g.connect(this.echo);
       this.osc('sine', mtof(base + m), t + d, 0.3, g);
     }
+  }
+
+  // a sour drop when a crystal gets away
+  miss() {
+    if (!this.ctx) return;
+    const t = this.now(), g = this.ctx.createGain(); this.env(g, t, 0.005, 0.3, 0.3); g.connect(this.sfx);
+    const o = this.osc('triangle', 330, t, 0.35, g); o.frequency.exponentialRampToValueAtTime(140, t + 0.28);
+  }
+
+  boostReady() {
+    if (!this.ctx) return;
+    const t = this.now();
+    [76, 83, 88].forEach((m, k) => {
+      const g = this.ctx.createGain(); this.env(g, t + k * 0.07, 0.004, 0.2, 0.3);
+      g.connect(this.sfx); g.connect(this.echo);
+      this.osc('square', mtof(m), t + k * 0.07, 0.35, g);
+    });
+  }
+
+  boost() {
+    if (!this.ctx) return;
+    const t = this.now();
+    const g = this.ctx.createGain(); this.env(g, t, 0.05, 0.7, 1.4);
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(5000, t + 0.6);
+    bp.connect(g); g.connect(this.sfx); g.connect(this.echo);
+    this.noiseSrc(t, 1.5).connect(bp);
+    const g2 = this.ctx.createGain(); this.env(g2, t, 0.02, 0.25, 0.8); g2.connect(this.sfx);
+    const o = this.osc('sawtooth', 70, t, 0.9, g2); o.frequency.exponentialRampToValueAtTime(420, t + 0.6);
+  }
+
+  powerDown() {
+    if (!this.ctx) return;
+    const t = this.now(), g = this.ctx.createGain(); this.env(g, t, 0.01, 0.45, 1.3); g.connect(this.sfx); g.connect(this.echo);
+    const o = this.osc('sawtooth', 300, t, 1.4, g); o.frequency.exponentialRampToValueAtTime(32, t + 1.2);
   }
 
   bump(strength) {

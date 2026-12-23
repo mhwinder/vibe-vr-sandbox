@@ -2,7 +2,7 @@
 // Bump BUILD on each change you want to test on the Quest.
 // Track generation numbers (speeds, gaps, densities) live at the top of track.js.
 
-export const BUILD = '2026-12-21 · v0.1';
+export const BUILD = '2026-12-23 · v0.2';
 
 export const PLAYER = {
   halfWidth: 0.42,    // collision box, metres
@@ -16,6 +16,24 @@ export const PLAYER = {
   bumpSlow: 0.9,      // speed multiplier on a hard side bump
   recover: 5,         // m/s^2 to get back up to speed after a bump
   deathY: -5.2,       // fell this far: you're in the cyber ocean
+};
+
+// The vibe gauge (0 to 100). Letting a cyan crystal go by costs vibe, and at 0 the run is over.
+export const VIBE = {
+  miss: 20,           // lost for each cyan crystal missed (gold and boost ones are free to miss)
+  cyan: 10,           // gained per crystal
+  gold: 25,
+  boost: 10,
+  low: 40,            // at or below this the gauge flashes
+};
+
+// Boost: green crystals fill the gauge; when it's full, fire it. You go faster, smash through
+// columns and spikes, and glide over gaps, and missed crystals don't count.
+export const BOOST = {
+  fill: 3,            // boost crystals to fill the gauge
+  time: 4,            // seconds
+  speed: 1.5,         // times the normal speed
+  up: 60, down: 25,   // m/s^2 into and out of it
 };
 
 export const VR = {

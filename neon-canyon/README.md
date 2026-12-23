@@ -10,6 +10,10 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 |---|---|---|
 | ![Causeway](docs/causeway.jpg) | ![Forest](docs/forest.jpg) | ![VR](docs/vr.jpg) |
 
+| A later hue cycle | Boosting |
+|---|---|
+| ![Hues](docs/hues.jpg) | ![Boost](docs/boost.jpg) |
+
 One of the experiments in the [Vibe VR Sandbox](../README.md). Its intro page is
 [`about.html`](about.html). There's no build step: `index.html`, ES modules in `src/`, and the
 sandbox's three.js in `../vendor/`.
@@ -26,8 +30,16 @@ then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
 - Hitting a face head on ends the run. A face you clip by less than 38 cm only nudges you
   aside, and a ledge you clip by less than 45 cm pops you up onto it.
 - Spikes end the run, and so does falling into the cyber ocean.
-- Score is metres travelled plus crystals: 100 each, 250 for gold, and a multiplier for
-  grabbing them in quick succession.
+- **Vibe.** A gauge that starts full. Every cyan crystal you let go by costs 20%, every crystal
+  you collect gives some back (cyan and green 10%, gold 25%), and at zero you're out. The music
+  goes muffled as it runs down. Cyan crystals are always on the safe lane.
+- **Boost.** Three green crystals fill the gauge, then you fire it when you like: 4 seconds at
+  1.5× speed, smashing through columns and spikes and gliding over gaps. You're steered round
+  walls, and missed crystals don't count. The shield holds until you're back at normal speed
+  with clear floor in front.
+- Score is metres travelled plus crystals: 100 each, 250 for gold, and a multiplier (up to ×5)
+  that climbs every 4 crystals and resets when you miss a cyan one.
+- About 13 crystals per km: 8 cyan, 3 green, 2–3 gold. Missing green or gold ones is free.
 
 ## Track styles
 
@@ -49,7 +61,16 @@ clear landing zone after, both scaled to the speed (at 40 m/s a jump carries you
 `?auto` turns on an autopilot that follows the lane. Sixteen seeds each ran 33 km with it
 without dying (see Testing).
 
+**Adding a style:** write a generator like the ones in `track.js` (a `name`, a `hue`, `walls: true`
+if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and hue cycles follow.
+
 ## Look
+
+- **Hue cycles.** Each time round the three styles, every colour in the world turns round the
+  colour wheel (`CYCLE_HUES` in `track.js`, one number per cycle; the first is the original
+  look). Each style can also have its own `hue` on top. It's one shared shader uniform (`HUE` in
+  `world.js`) that sand, neon, sky and ocean all use, and it glides over about two seconds. Crystals,
+  spikes and the ship keep their colours, so they always mean the same thing.
 
 - **Glitter sand.** One `MeshStandardMaterial` for floor, walls and columns, drawn as a single
   instanced mesh of stretched boxes. Its normal and roughness maps are generated at startup:
@@ -74,17 +95,18 @@ The whole scene is about 14 draw calls.
 - **Lean to strafe:** your head's sideways offset from where it was when the run started
   (7 cm dead zone, full strafe at 25 cm). B / Y re-centres.
 - **Hop to jump:** your head rising faster than 1.1 m/s.
+- **Squeeze a grip** to boost.
 - **Punch crystals:** neon rings on your hands collect any crystal within 40 cm.
 - Both options are checkboxes on the start card, saved in `localStorage`.
-- Haptics on jumps, bumps, landings, crystals and crashes. A dashboard panel below your gaze,
-  and a message board ahead for sector banners and game over.
+- Haptics on jumps, bumps, landings, crystals and crashes. A dashboard panel below your gaze
+  has the score and gauges and widens to fit the numbers, and a message board ahead for sector banners and game over.
 
 ## Code
 
 ```
 index.html        start card, HUD, touch buttons, import map
 about.html        the intro page for the hub
-src/config.js     BUILD stamp and feel-tuning numbers (player box, forgiveness, VR options)
+src/config.js     BUILD stamp and feel-tuning numbers (player box, forgiveness, vibe, boost, VR options)
 src/track.js      the generators, safe lane, events, and the speed / difficulty curves
 src/world.js      glitter sand, sky, ocean, and the instanced track view
 src/fx.js         particles, wind streaks, flash, VR text panels, the ship, hand rings
@@ -106,7 +128,7 @@ repeat every 400 m, so the shift doesn't show.
 | `?play` | Skip the start card and start running |
 | `?idle` | With `?play`: wait at the start line |
 | `?seed=N` | A fixed track |
-| `?auto` | Autopilot along the safe lane |
+| `?auto` | Autopilot along the safe lane, firing boosts (`?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
 | `?fb=0.8` | Render VR at 80% resolution |
 
@@ -114,5 +136,5 @@ repeat every 400 m, so the shift doesn't show.
 
 `window.__canyon` has `sim(seconds)` (runs the game at 60 Hz without drawing),
 `restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
-`sim()` is a quick soak test of the generators: 16 seeds × 900 s reached 33 km each
-without dying, through 33 sectors.
+`sim()` is a quick soak test of the generators: 16 seeds × 600 s reached 21 km each
+without dying, with boosts and without.

@@ -8,6 +8,29 @@ const TEX_SCALE = 0.2;           // sand texture tile = 5 m
 export const SUN_DIR = new THREE.Vector3(0, 0.12, -1).normalize();
 export const FOG_HEX = 0x1d0f24;
 
+// ── Global hue ────────────────────────────────────────────────────────────────
+// One shared number (in turns, 0 to 1) that turns every colour of the world round the colour
+// wheel: sand, neon, sky, ocean and fog. Crystals, spikes and the ship keep their own colours.
+export const HUE = { value: 0 };
+const HUE_GLSL = /* glsl */`
+  uniform float uHue;
+  vec3 hueShift(vec3 c) {
+    if (uHue == 0.0) return c;
+    vec4 p = mix(vec4(c.bg, -1.0, 2.0 / 3.0), vec4(c.gb, 0.0, -1.0 / 3.0), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float h = abs(q.z + (q.w - q.y) / (6.0 * d + 1e-6)) + uHue;
+    vec3 k = clamp(abs(fract(h + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    return q.x * mix(vec3(1.0), k, d / (q.x + 1e-6));
+  }
+`;
+// The fog and clear colour, turned the same way (in sRGB, like the sky).
+const _hsl = {};
+export function hueFog(color, turns) {
+  color.setHex(FOG_HEX).getHSL(_hsl, THREE.SRGBColorSpace);
+  return color.setHSL((_hsl.h + turns) % 1, _hsl.s, _hsl.l, THREE.SRGBColorSpace);
+}
+
 // ── Black glitter sand ────────────────────────────────────────────────────────
 // A noisy normal map (wind ripples + random grains + sparse tilted "glint" facets) and a
 // roughness map where the glint facets are mirror-smooth, so they catch the sun and the
@@ -56,6 +79,7 @@ export function makeSandMaterial(renderer) {
   // (planar per face), and band the vertical faces into windswept strata.
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTexScale = { value: TEX_SCALE };
+    sh.uniforms.uHue = HUE;
     sh.vertexShader = 'uniform float uTexScale;\nvarying vec3 vTpW;\nvarying vec3 vTpN;\n' +
       sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       vec4 tpP = vec4(position, 1.0);
@@ -73,8 +97,8 @@ export function makeSandMaterial(renderer) {
       #ifdef USE_ROUGHNESSMAP
         vRoughnessMapUv = tpUv;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\n' +
-      sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\n' + HUE_GLSL +
+      sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n      gl_FragColor.rgb = hueShift(gl_FragColor.rgb);').replace('#include <color_fragment>', `#include <color_fragment>
       float tpVert = 1.0 - abs(vTpN.y);
       float tpStrata = 0.72 + 0.28 * sin(vTpW.y * 2.7 + sin(vTpW.x * 0.45 + vTpW.z * 0.31416) * 1.6) + 0.12 * sin(vTpW.y * 9.0);
       diffuseColor.rgb *= mix(1.0, tpStrata, tpVert);`);
@@ -88,11 +112,11 @@ export function makeSandMaterial(renderer) {
 // so the horizon matches the fog exactly.
 export function makeSkyMaterial(fog) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uHorizon: { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR } },
+    uniforms: { uHue: HUE, uTime: { value: 0 }, uHorizon: { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR } },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */`
+    fragmentShader: HUE_GLSL + /* glsl */`
       uniform float uTime; uniform vec3 uHorizon; uniform vec3 uSun;
       varying vec3 vDir;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -117,7 +141,7 @@ export function makeSkyMaterial(fog) {
           float s = hash(floor(d * 260.0));
           col += vec3(step(0.9965, s)) * 0.9 * smoothstep(0.04, 0.35, h) * (0.6 + 0.4 * sin(uTime * 3.0 + s * 90.0));
         }
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(hueShift(col), 1.0);
       }`,
     side: THREE.BackSide, depthWrite: false, fog: false,
   });
@@ -127,7 +151,8 @@ export function makeSkyMaterial(fog) {
 const K = (Math.PI * 2 / 400).toFixed(8);
 export function makeOceanMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]),
+    // (merge copies its values, so the shared hue goes in after it)
+    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE },
     fog: true,
     vertexShader: /* glsl */`
       uniform float uTime;
@@ -147,7 +172,7 @@ export function makeOceanMaterial() {
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: /* glsl */`
+    fragmentShader: HUE_GLSL + /* glsl */`
       uniform float uTime; uniform vec3 uSun;
       varying vec3 vW; varying float vH; varying vec3 vN;
       #include <fog_pars_fragment>
@@ -168,7 +193,7 @@ export function makeOceanMaterial() {
         vec3 R = reflect(-V, N);
         col += vec3(1.0, 0.45, 0.35) * pow(max(dot(R, uSun), 0.0), 60.0) * 1.4;
         col += vec3(0.3, 0.08, 0.35) * fres * 0.6;
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(hueShift(col), 1.0);
         #include <fog_fragment>
       }`,
   });
@@ -176,6 +201,20 @@ export function makeOceanMaterial() {
 
 // ── The track, drawn with a handful of instanced meshes ──────────────────────
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
+
+// Neon lines turn with the world's hue, except the ones marked `keep` (spike lines stay red).
+function makeNeonMaterial() {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uHue = HUE;
+    sh.vertexShader = 'attribute float aKeep;\nvarying float vKeep;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n      vKeep = aKeep;');
+    sh.fragmentShader = 'varying float vKeep;\n' + HUE_GLSL +
+      sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n      if (vKeep < 0.5) diffuseColor.rgb = hueShift(diffuseColor.rgb);');
+  };
+  m.customProgramCacheKey = () => 'neon-canyon-neon';
+  return m;
+}
 
 function inst(geo, mat, max) {
   const m = new THREE.InstancedMesh(geo, mat, max);
@@ -189,7 +228,9 @@ export class TrackView {
   constructor(scene, renderer) {
     const box = new THREE.BoxGeometry(1, 1, 1);
     this.sand = inst(box, makeSandMaterial(renderer), 3200);
-    this.neon = inst(box, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 4500);
+    this.neon = inst(box.clone(), makeNeonMaterial(), 4500);
+    this.keep = new THREE.InstancedBufferAttribute(new Float32Array(4500), 1);
+    this.neon.geometry.setAttribute('aKeep', this.keep);
     const spikeGeo = new THREE.ConeGeometry(0.42, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0);
     this.spikes = inst(spikeGeo, new THREE.MeshStandardMaterial({ color: 0x0b0b0e, metalness: 0.9, roughness: 0.22, emissive: 0xff1f4b, emissiveIntensity: 0.55, flatShading: true }), 2000);
     this.gems = inst(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 500);
@@ -217,13 +258,14 @@ export class TrackView {
     const S = this.sand, Nn = this.neon, P = this.spikes;
     for (const row of track.rows.values()) {
       for (const b of row.sand) if (ns < S.instanceMatrix.count) this.box(S, ns++, b, origin);
-      for (const b of row.neon) if (nn < Nn.instanceMatrix.count) this.box(Nn, nn++, b, origin);
+      for (const b of row.neon) if (nn < Nn.instanceMatrix.count) { this.keep.array[nn] = b.keep ? 1 : 0; this.box(Nn, nn++, b, origin); }
       for (const sp of row.spikes) {
         if (np >= P.instanceMatrix.count) break;
         _p.set(sp.x, 0, -(sp.s - origin)); _s.setScalar(sp.size); _q.identity();
         _m.compose(_p, _q, _s); P.setMatrixAt(np, _m); P.setColorAt(np++, _c.set(0xffffff));
       }
     }
+    this.keep.needsUpdate = true;
     for (const [m, n] of [[S, ns], [Nn, nn], [P, np]]) {
       m.count = n; m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -238,7 +280,8 @@ export class TrackView {
       if (!c.alive || n >= max) continue;
       _p.set(c.x, c.y + Math.sin(t * 3 + c.ph) * 0.12, -(c.s - origin));
       _q.setFromEuler(_e.set(0, t * 2.2 + c.ph, 0.3));
-      _s.setScalar(c.gold ? 1.25 : 1);
+      // boost crystals are tall green spindles, so they read by shape as well as colour
+      if (c.kind === 'boost') _s.set(1, 2.1, 1); else _s.setScalar(1.3);
       _m.compose(_p, _q, _s);
       G.setMatrixAt(n, _m); W.setMatrixAt(n, _m);
       _c.setHex(c.c); G.setColorAt(n, _c); W.setColorAt(n, _c);

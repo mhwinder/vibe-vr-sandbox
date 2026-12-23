@@ -48,6 +48,13 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon v0.2 (numbers in `neon-canyon/src/config.js`, `VIBE` and `BOOST`):
+      - Vibe: is losing 20% per missed cyan crystal and gaining 10% back fair, or too hard or soft?
+      - Boost: is 1.5× speed (up to 216 km/h) comfortable in the headset? Does being steered round
+        the walls feel OK? Does the grip ever fire it by accident?
+      - The hue cycles (`CYCLE_HUES` in track.js): any colours to swap out? The first change is at
+        3 km. Can you always tell crystals from the scenery?
+      - The dashboard: readable, and in the right place?
 - [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
       `neon-canyon/src/track.js`):
       - Speed and comfort: it starts at 61 km/h and climbs to 144 km/h by ~6 km
@@ -119,7 +126,7 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
-- [ ] **[Claude]** Neon Canyon ideas: more track styles (raised platforms and ramps, moving
-      pillars, a tunnel), boost pads and slow tiles in the spirit of the old runners, a
+- [ ] **[Claude]** Neon Canyon ideas: more track styles (the owner wants these next: pitch and pick),
+      boost pads and slow tiles in the spirit of the old runners, a
       ghost of your best run, a daily seed, a leaderboard.
 - [ ] **[Claude]** Typing into a demo's text boxes from VR (trajectory.html's starting values).

@@ -27,7 +27,17 @@ export const C = {
   orange: 0xff8a1a,
   red: 0xff1f4b,
   gold: 0xffd23a,
+  green: 0x4dff5a,
 };
+
+// Crystals. Lane crystals come every so many rows, on or right by the safe lane, and every
+// few of them is a boost crystal. Gold ones sit in risky spots. About 13 per km in all.
+export const CRYSTALS = {
+  gapMin: 18, gapMax: 28,   // rows (4 m each) between lane crystals
+  boostEvery: 4,            // one lane crystal in this many is a boost crystal
+  goldByColumn: 0.022,      // chance of a gold crystal tucked beside a column
+};
+const KIND_COLOR = { cyan: C.cyan, gold: C.gold, boost: C.green };
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
@@ -63,6 +73,8 @@ function grayHex(v) { const c = Math.round(clamp(v, 0, 1) * 255); return (c << 1
 
 const Canyon = {
   name: 'ASHEN CANYON',
+  hue: 0,        // this style's own hue shift in degrees, on top of the cycle's
+  walls: true,   // you can't leave the corridor (a boost steers you round the steps)
   row(T, row, d, spd) {
     const st = T.st, rs = st.rowInSec;
     const ramp = Math.min(1, rs / 8);
@@ -128,6 +140,7 @@ const Canyon = {
 
 const Causeway = {
   name: 'GLASS CAUSEWAY',
+  hue: 0,
   row(T, row, d, spd) {
     const st = T.st, rs = st.rowInSec;
     const wT = Math.max(4, 7.5 - 3.5 * d);
@@ -154,7 +167,8 @@ const Causeway = {
 
     // Start a fork: a second strip off to one side, loaded with gold
     // crystals, separated from the main path by open ocean.
-    if (!fork && !st.ev && !ev && st.cool <= 0 && rs > 10 && T.chance(0.03)) {
+    // (Never so late that the sector would end with you still out on it.)
+    if (!fork && !st.ev && !ev && st.cool <= 0 && rs > 10 && rs < SECTION_ROWS - 18 && T.chance(0.03)) {
       fork = st.fork = { side: T.chance(0.5) ? 1 : -1, n: T.ri(7, 13), k: 0, w: st.w };
     }
 
@@ -169,11 +183,11 @@ const Causeway = {
         T.floor(row, oL, oR);
         if (fork.k % 4 === 2 && fork.k < fork.n - 1) {
           T.spikes(row, oL + 0.2, oR - 0.2, row.s0 + 2);
-          T.crystal(row, oc, 1.7, row.s0 + 2, C.gold);
-        } else {
-          T.crystal(row, oc, 0.9, row.s0 + 2, C.gold);
+          if (fork.k === 2) T.crystal(row, oc, 1.7, row.s0 + 2, 'gold');
+        } else if (fork.k === fork.n) {
+          T.crystal(row, oc, 0.9, row.s0 + 2, 'gold');
         }
-        if (fork.k % 3 === 0) T.crystal(row, st.lane, 0.9, row.s0 + 2);
+        // No lane crystals beside a fork: taking the side strip shouldn't count as missing them.
       }
       fork.k++;
       if (fork.k > fork.n + 1) { st.fork = null; st.cool = Math.max(st.cool, 2); }
@@ -194,6 +208,8 @@ const Causeway = {
 
 const Pillars = {
   name: 'OBSIDIAN FOREST',
+  hue: 0,
+  walls: true,
   row(T, row, d, spd) {
     const st = T.st;
     const wT = 17 - 3 * d;
@@ -228,6 +244,14 @@ export function sectorOf(dist) {
   return { idx, gen: GENS[idx % GENS.length] };
 }
 
+// The whole world's hue shift, in degrees, for a sector. The first time through the styles is
+// the original look; each cycle after that turns every colour round the wheel. Add a style to
+// GENS and the cycles get longer by themselves.
+export const CYCLE_HUES = [0, 100, 220, 50, 290, 150, 330, 190];
+export function hueOf(idx) {
+  return (CYCLE_HUES[Math.floor(idx / GENS.length) % CYCLE_HUES.length] + GENS[idx % GENS.length].hue) % 360;
+}
+
 // ---------------------------------------------------------------------------
 
 export class Track {
@@ -242,7 +266,7 @@ export class Track {
       cool: 20, stepT: 8, ev: null, fork: null,   // cool 20: a calm warm-up at the very start
       sec: -1, gen: null, rowInSec: 0,
       phase: this.rng() * 100, prevFloor: [],
-      lastCrystalRow: -10,
+      nextCrystal: 8, crystalN: 0,
     };
   }
 
@@ -272,6 +296,7 @@ export class Track {
       sand: [], solids: [], hazards: [], neon: [], spikes: [], crystals: [], floor: [],
     };
     st.gen.row(this, row, d, spd);
+    row.eL = st.eL; row.eR = st.eR; row.walls = !!st.gen.walls;
     row.lane = st.lane;   // where the guaranteed-safe path is at the end of this row
 
     // Glowing edges wherever the floor starts or stops: gap lips, drop-offs
@@ -320,10 +345,10 @@ export class Track {
   hazards(row, ev, eL, eR, cl0, cl1, d, stepped, o) {
     const st = this.st, rs = st.rowInSec;
     const mid = row.s0 + ROW / 2;
-    if (ev === 'gap') { this.crystal(row, st.lane, 1.6, mid); return; }
+    if (ev === 'gap') { this.laneCrystal(row, 1.6); return; }
     if (ev === 'spikes') {
       this.spikes(row, eL + 0.1, eR - 0.1, mid);
-      this.crystal(row, st.lane, 1.8, mid);
+      this.laneCrystal(row, 1.8);
       return;
     }
     if (ev === 'approach') { this.laneCrystal(row); return; }
@@ -354,10 +379,10 @@ export class Track {
           cols.push(x);
           placed = true;
           // Risky crystal tucked beside the column.
-          if (this.chance(0.25)) {
+          if (this.chance(CRYSTALS.goldByColumn)) {
             const side = x < (eL + eR) / 2 ? -1 : 1;
             const cxp = x + side * (hs + 0.7);
-            if (cxp > eL + 0.5 && cxp < eR - 0.5) this.crystal(row, cxp, 0.9, s, C.gold);
+            if (cxp > eL + 0.5 && cxp < eR - 0.5) this.crystal(row, cxp, 0.9, s, 'gold');
           }
           break;
         }
@@ -370,14 +395,15 @@ export class Track {
       if (useLeft) { this.spikes(row, eL + 0.1, cl0 - CLR, s); placed = true; }
       else if (rw >= 1.2) { this.spikes(row, cl1 + CLR, eR - 0.1, s); placed = true; }
     }
-    if (!placed) this.laneCrystal(row);
+    this.laneCrystal(row);   // the lane is clear of columns and spikes, so one always fits
   }
 
-  laneCrystal(row) {
-    if (row.i - this.st.lastCrystalRow >= 3) {
-      this.crystal(row, this.st.lane, 0.9, row.s0 + ROW / 2);
-      this.st.lastCrystalRow = row.i;
-    }
+  laneCrystal(row, y = 0.9) {
+    const st = this.st;
+    if (row.i < st.nextCrystal) return;
+    const boost = ++st.crystalN % CRYSTALS.boostEvery === 0;
+    this.crystal(row, st.lane, y, row.s0 + ROW / 2, boost ? 'boost' : 'cyan');
+    st.nextCrystal = row.i + this.ri(CRYSTALS.gapMin, CRYSTALS.gapMax);
   }
 
   // --- primitives ----------------------------------------------------------
@@ -401,12 +427,22 @@ export class Track {
 
   column(row, x, s, size, h) {
     const hs = size / 2;
-    this.sand(row, x - hs, x + hs, -0.5, h, s - hs, s + hs, 0x070708);
+    const b = this.sand(row, x - hs, x + hs, -0.5, h, s - hs, s + hs, 0x070708);
+    const n0 = row.neon.length;
     for (const cx of [x - hs, x + hs]) {
       this.neon(row, cx - 0.045, cx + 0.045, 0, h, s - hs - 0.045, s - hs + 0.045, C.magenta);
     }
     this.lineX(row, x - hs, x + hs, s - hs, C.magenta, h);
     this.lineX(row, x - hs, x + hs, s - hs, C.magenta, 0.05);
+    b.column = row.neon.slice(n0);   // its neon edges, so a boost can smash the lot
+  }
+
+  // Boosting through a column takes it out of the track.
+  smash(row, b) {
+    row.solids = row.solids.filter(o => o !== b);
+    row.sand = row.sand.filter(o => o !== b);
+    row.neon = row.neon.filter(o => !b.column.includes(o));
+    this.version++;
   }
 
   spikes(row, x0, x1, s) {
@@ -418,10 +454,12 @@ export class Track {
     }
     row.hazards.push({ x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 });
     this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
+    row.neon[row.neon.length - 1].keep = true;   // danger red, whatever the world's hue
   }
 
-  crystal(row, x, y, s, c = C.cyan) {
-    row.crystals.push({ x, y, s, c, alive: true, gold: c === C.gold, ph: this.rng() * 6.28 });
+  // kind: 'cyan' (missing one costs vibe), 'gold' (bonus) or 'boost' (fills the boost gauge)
+  crystal(row, x, y, s, kind = 'cyan') {
+    row.crystals.push({ x, y, s, kind, c: KIND_COLOR[kind], alive: true, missed: false, ph: this.rng() * 6.28 });
   }
 
   // Decorative black monoliths standing in the ocean.

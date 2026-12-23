@@ -12,6 +12,7 @@ class Hand {
     this.trigger = 0; this.thumbX = 0;
     this.jump = false; this.jumpPressed = false;
     this.b = false; this.bPressed = false;
+    this.squeeze = false; this.squeezePressed = false;
   }
   pulse(intensity, ms) {
     const act = this.source?.gamepad?.hapticActuators?.[0];
@@ -27,7 +28,8 @@ export class Input {
     this.hands = [this.left, this.right];
     this.keys = new Set();
     this.pressed = new Set();
-    this.touch = { left: false, right: false, jump: false, jumpPressed: false };
+    this.touch = { left: false, right: false, jump: false, jumpPressed: false, boost: false, boostPressed: false };
+    this.padBoost = false; this.padBoostPressed = false;
     this.padJump = false; this.padJumpPressed = false; this.padX = 0;
 
     for (let i = 0; i < 2; i++) {
@@ -54,10 +56,10 @@ export class Input {
     window.addEventListener('blur', () => this.keys.clear());
 
     // On-screen buttons for phones and tablets.
-    for (const [id, k] of [['t-left', 'left'], ['t-right', 'right'], ['t-jump', 'jump']]) {
+    for (const [id, k] of [['t-left', 'left'], ['t-right', 'right'], ['t-jump', 'jump'], ['t-boost', 'boost']]) {
       const el = document.getElementById(id);
       if (!el) continue;
-      const on = (e) => { e.preventDefault(); if (k === 'jump' && !this.touch.jump) this.touch.jumpPressed = true; this.touch[k] = true; };
+      const on = (e) => { e.preventDefault(); if (k === 'jump' && !this.touch.jump) this.touch.jumpPressed = true; if (k === 'boost' && !this.touch.boost) this.touch.boostPressed = true; this.touch[k] = true; };
       const off = (e) => { e.preventDefault(); this.touch[k] = false; };
       el.addEventListener('pointerdown', on);
       el.addEventListener('pointerup', off);
@@ -71,7 +73,7 @@ export class Input {
 
   update(xr) {
     for (const h of this.hands) {
-      h.jumpPressed = h.bPressed = false;
+      h.jumpPressed = h.bPressed = h.squeezePressed = false;
       if (!h.connected || !h.source) continue;
       h.pos.copy(h.ray.position);
       const gp = h.source.gamepad;
@@ -84,9 +86,11 @@ export class Input {
       h.jumpPressed = j && !h.jump; h.jump = j;
       const b = btn(5) > 0.5;                       // B / Y
       h.bPressed = b && !h.b; h.b = b;
+      const sq = btn(1) > 0.6;                      // grip
+      h.squeezePressed = sq && !h.squeeze; h.squeeze = sq;
     }
     // A plain gamepad on a desktop.
-    this.padJumpPressed = false; this.padX = 0;
+    this.padJumpPressed = this.padBoostPressed = false; this.padX = 0;
     if (!xr && navigator.getGamepads) {
       for (const gp of navigator.getGamepads()) {
         if (!gp) continue;
@@ -97,6 +101,9 @@ export class Input {
         const j = !!(gp.buttons[0]?.pressed || gp.buttons[1]?.pressed);
         if (j && !this.padJump) this.padJumpPressed = true;
         this.padJump = j;
+        const bo = !!(gp.buttons[2]?.pressed || gp.buttons[5]?.pressed);
+        if (bo && !this.padBoost) this.padBoostPressed = true;
+        this.padBoost = bo;
         if (gp.buttons[9]?.pressed && !this.padStart) this.pressed.add('Enter');
         this.padStart = !!gp.buttons[9]?.pressed;
       }
@@ -118,7 +125,12 @@ export class Input {
       this.touch.jumpPressed || this.padJumpPressed || this.left.jumpPressed || this.right.jumpPressed;
   }
 
+  boostPressed() {
+    return this.keyPressed('ShiftLeft') || this.keyPressed('ShiftRight') || this.keyPressed('KeyE') ||
+      this.touch.boostPressed || this.padBoostPressed || this.left.squeezePressed || this.right.squeezePressed;
+  }
+
   pulse(v, ms) { this.left.pulse(v, ms); this.right.pulse(v, ms); }
 
-  endFrame() { this.pressed.clear(); this.touch.jumpPressed = false; }
+  endFrame() { this.pressed.clear(); this.touch.jumpPressed = this.touch.boostPressed = false; }
 }

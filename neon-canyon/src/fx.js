@@ -155,9 +155,73 @@ export class Panel {
       g.font = `${big ? 'bold ' + (opt.big || 64) : (opt.size || 34)}px ui-monospace, Menlo, Consolas, monospace`;
       g.fillStyle = big ? '#00f0ff' : '#f4e8ff';
       g.textAlign = 'center';
-      g.fillText(big ? ln.slice(2) : ln, w / 2, y);
+      g.fillText(big ? ln.slice(2) : ln, w / 2, y, w - 60);   // squeezed to fit if it's too long
       y += big ? (opt.big || 64) * 1.35 : (opt.lh || 48);
     }
+    this.tex.needsUpdate = true;
+  }
+}
+
+// ── The VR dashboard: score, stats, and the vibe and boost gauges ─────────────
+// It measures its text and widens to fit, so a long run's numbers never run off the edge.
+const DASH_H = 288, DASH_MIN = 1024, DASH_PAD = 48;
+const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+export class Dash {
+  constructor(mw) {           // mw: width in metres when it's at its narrowest
+    this.unit = mw / DASH_MIN;
+    this.canvas = document.createElement('canvas');
+    this.g = this.canvas.getContext('2d');
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.mesh.renderOrder = 999;
+    this.mesh.frustumCulled = false;
+    this.key = '';
+    this.wait = 0;
+    this.setWidth(DASH_MIN);
+  }
+
+  setWidth(w) {
+    if (this.canvas.width === w) return;
+    this.canvas.width = w; this.canvas.height = DASH_H;
+    // a texture can't change size once it's on the GPU, so make a new one
+    this.tex?.dispose();
+    this.tex = new THREE.CanvasTexture(this.canvas);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.generateMipmaps = false; this.tex.minFilter = THREE.LinearFilter;
+    this.mesh.material.map = this.tex;
+    this.mesh.scale.set(w * this.unit, DASH_H * this.unit, 1);
+  }
+
+  // gauges: [{ label, v: 0..1, color, note }]. Redraws at most 15 times a second.
+  draw(dt, score, stats, gauges) {
+    this.wait -= dt;
+    const key = [score, stats, ...gauges.map(b => `${b.label}${b.v.toFixed(2)}${b.color}${b.note}`)].join('|');
+    if (key === this.key || this.wait > 0) return;
+    this.key = key; this.wait = 1 / 15;
+    const g = this.g;
+    const big = `bold 76px ${MONO}`, small = `42px ${MONO}`;
+    g.font = big; const w1 = g.measureText(score).width;
+    g.font = small; const w2 = g.measureText(stats).width;
+    // in steps, so it doesn't jitter as digits change
+    this.setWidth(Math.max(DASH_MIN, Math.ceil((Math.max(w1, w2) + DASH_PAD * 2) / 128) * 128));
+    const w = this.canvas.width, h = DASH_H;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(8, 4, 14, 0.72)';
+    g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 20); g.fill();
+    g.strokeStyle = 'rgba(255, 43, 214, 0.8)'; g.lineWidth = 4; g.stroke();
+    g.textAlign = 'center';
+    g.font = big; g.fillStyle = '#00f0ff'; g.fillText(score, w / 2, 86);
+    g.font = small; g.fillStyle = '#f4e8ff'; g.fillText(stats, w / 2, 144);
+    const gap = 36, bw = (w - DASH_PAD * 2 - gap * (gauges.length - 1)) / gauges.length;
+    g.font = `bold 34px ${MONO}`;
+    gauges.forEach((b, i) => {
+      const x = DASH_PAD + i * (bw + gap), y = 212;
+      g.fillStyle = b.color;
+      g.textAlign = 'left'; g.fillText(b.label, x, y - 14);
+      g.textAlign = 'right'; g.fillText(b.note, x + bw, y - 14);
+      g.fillStyle = 'rgba(255, 255, 255, 0.12)'; g.fillRect(x, y, bw, 36);
+      g.fillStyle = b.color; g.fillRect(x, y, bw * Math.max(0, Math.min(1, b.v)), 36);
+      g.strokeStyle = b.color; g.lineWidth = 3; g.strokeRect(x, y, bw, 36);
+    });
     this.tex.needsUpdate = true;
   }
 }
@@ -174,10 +238,12 @@ export function makeShip() {
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(hull), new THREE.LineBasicMaterial({ color: 0x00f0ff, toneMapped: false }));
   g.add(edges);
   const eng = new THREE.MeshBasicMaterial({ color: 0xff2bd6, toneMapped: false });
+  const flames = [];
   for (const x of [-0.3, 0.3]) {
     const e = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.05), eng);
     e.position.set(x, 0.27, 0.52);
     g.add(e);
+    flames.push(e);
   }
   // a soft glow pool under the hull
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -189,6 +255,13 @@ export function makeShip() {
   }));
   pool.position.y = 0.02;
   g.userData.pool = pool;
+  // green edges and a long flame while boosting
+  g.userData.setBoost = (on) => {
+    edges.material.color.setHex(on ? 0x4dff5a : 0x00f0ff);
+    eng.color.setHex(on ? 0x4dff5a : 0xff2bd6);
+    pool.material.color.setHex(on ? 0x80ff60 : 0xffffff);
+    for (const e of flames) { e.scale.z = on ? 26 : 1; e.position.z = on ? 1.15 : 0.52; }
+  };
   return g;
 }
 
