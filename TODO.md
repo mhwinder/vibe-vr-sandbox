@@ -143,6 +143,19 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
+- [ ] **[Both]** Neon Canyon: make the caves vary too (the owner's idea, not built). Caves are 2 of
+      the 6 zones and evenly spaced (3rd and 6th), so the balance is fine for now. But surroundings
+      and weather skip them, so from the second trip they're the only zones where just the colours
+      change. Claude's suggestions, to pick from:
+      - **Cave surroundings**, drawn like the outdoor ones and named in the banner: *Geode* (walls
+        of big glowing crystals; must not look like the ones you collect), *Magma* (lava glow and
+        embers from below; in the grotto, lava instead of the sea), *Glowcap* (giant neon mushrooms,
+        drifting spores), *Buried City* (old neon signs and machinery stuck in the rock).
+      - **Cave weather:** *Blackout* (the haze of caves: only your lamp and the neon edges, same
+        3 seconds of view) and *Cave-in* (the storm of caves: dust falls as a warning, then
+        rubble lands on the track with the spikes' hit box, using the lightning's fairness checks).
+      - **More caves** only once there are more open zones: about one cave to every two open zones.
+        Keep them spaced out, since the surroundings outside change while you're in one.
 - [ ] **[Claude]** Neon Canyon ideas: more track styles (pitched: Skyline rooftops, Pulse Grid,
       Crusher Works, Storm Reef),
       a sector choice between areas, such as a fork to the cave or the causeway (the owner's
