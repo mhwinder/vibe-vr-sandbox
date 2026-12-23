@@ -48,12 +48,18 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon v0.3, the new zones (jump straight to one with "start at" on the card):
+      - Neon Cave (3): does the cliff feel oppressive? Is there ever rock too close to your head?
+        Is it too dark? It's the heaviest zone to draw: does it hold 72 fps?
+      - Sunken Gorge (5): is jumping between the ledges fun and readable? Can you tell in time
+        which side is about to run out?
+      - Ashen Canyon: deep enough now? (`highWall` heights in track.js.) Obelisks: right shape?
 - [ ] **[You]** Neon Canyon v0.2 (numbers in `neon-canyon/src/config.js`, `VIBE` and `BOOST`):
       - Vibe: is losing 20% per missed cyan crystal and gaining 10% back fair, or too hard or soft?
       - Boost: is 1.5× speed (up to 216 km/h) comfortable in the headset? Does being steered round
         the walls feel OK? Does the grip ever fire it by accident?
       - The hue cycles (`CYCLE_HUES` in track.js): any colours to swap out? The first change is at
-        3 km. Can you always tell crystals from the scenery?
+        5 km. Can you always tell crystals from the scenery?
       - The dashboard: readable, and in the right place?
 - [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
       `neon-canyon/src/track.js`):
@@ -126,7 +132,10 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
-- [ ] **[Claude]** Neon Canyon ideas: more track styles (the owner wants these next: pitch and pick),
+- [ ] **[Claude]** Neon Canyon ideas: more track styles (pitched: Skyline rooftops, Pulse Grid,
+      Crusher Works, Storm Reef),
+      a sector choice between areas, such as a fork to the cave or the causeway (the owner's
+      idea, banked until there's more reason for it),
       boost pads and slow tiles in the spirit of the old runners, a
       ghost of your best run, a daily seed, a leaderboard.
 - [ ] **[Claude]** Typing into a demo's text boxes from VR (trajectory.html's starting values).

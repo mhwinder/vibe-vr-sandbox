@@ -224,11 +224,162 @@ function inst(geo, mat, max) {
   return m;
 }
 
+// Where a shape stands. A negative height hangs down from y.
+function shapeMatrix(x, y, z, h, w, yaw, lean) {
+  _e.set(h < 0 ? Math.PI : 0, yaw, lean);
+  return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e), _s.set(w, Math.abs(h), w));
+}
+
+// ── Obelisks and rock spikes ──────────────────────────────────────────────────
+// Each is one unit tall on a one-unit base, stretched per instance: a flat-shaded solid, and a
+// frame of thin neon bars along its edges that takes the same matrix.
+function loft(rings, spine) {
+  const tris = [], bars = [], n = rings[0].length;
+  const W = spine.w;   // half a bar's width, as a share of the shape's width
+  const quad = (a, b, c, d, out) => out.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const bar = (p, q) => {
+    const flat = Math.abs(p[1] - q[1]) < 1e-6;
+    let o;
+    if (flat) {   // level bars: the height gets stretched a lot, so keep them very thin
+      const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz), nx = -dz / l * W, nz = dx / l * W, t = 0.004;
+      o = [[nx, t, nz], [-nx, t, -nz], [-nx, -t, -nz], [nx, -t, nz]];
+    } else o = [[W, 0, W], [W, 0, -W], [-W, 0, -W], [-W, 0, W]];
+    const at = (v, k) => [v[0] + o[k][0], v[1] + o[k][1], v[2] + o[k][2]];
+    for (let k = 0; k < 4; k++) quad(at(p, k), at(p, (k + 1) % 4), at(q, (k + 1) % 4), at(q, k), bars);
+  };
+  for (let r = 0; r + 1 < rings.length; r++) for (let k = 0; k < n; k++) {
+    const A = rings[r], B = rings[r + 1], j = (k + 1) % n;
+    if (r + 2 === rings.length) tris.push(...A[j], ...B[0], ...A[k]);   // the last ring is the tip
+    else quad(A[j], B[j], B[k], A[k], tris);
+    if (k % spine.up === 0) bar(A[k], B[k % B.length]);
+    if (spine.level.includes(r)) bar(A[k], A[j]);
+  }
+  const geo = v => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.computeVertexNormals();
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(v.length / 3 * 2), 2));
+    g.setAttribute('aKeep', new THREE.Float32BufferAttribute(new Float32Array(v.length / 3), 1));
+    return g;
+  };
+  return { solid: geo(tris), frame: geo(bars) };
+}
+
+function obeliskGeo() {
+  const sq = (r, y) => [[-r, y, -r], [-r, y, r], [r, y, r], [r, y, -r]];
+  return loft([sq(0.5, 0), sq(0.31, 0.88), [[0, 1, 0]]], { up: 1, level: [0, 1], w: 0.028 });
+}
+
+function rockGeo() {
+  const N = 6, wob = [0.1, -0.16, 0.12, -0.08, 0.17, -0.1];
+  const ring = (r, y, tw) => Array.from({ length: N }, (_, k) => {
+    const a = -(k + wob[(k + tw) % N]) / N * Math.PI * 2, q = r * (1 + wob[(k * 2 + tw) % N]);
+    return [Math.cos(a) * q, y, Math.sin(a) * q];
+  });
+  return loft([ring(0.5, 0, 0), ring(0.33, 0.3, 1), ring(0.17, 0.66, 3), [[0.02, 1, 0]]], { up: 2, level: [], w: 0.018 });
+}
+
+// ── The cliff at each end of the cave ─────────────────────────────────────────
+// Crags and slabs round a mouth, plus fangs hanging over it. It isn't part of the track rows, so
+// it can loom from far beyond them: it rises over the horizon as you come up on it.
+const MOUTH_W = 9.5, MOUTH_H = 13.5;
+export class Cliff {
+  constructor(scene, sandMat, neonMat, rock) {
+    let seed = 9;
+    const r = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * seed / 2147483647; };
+    const g = this.group = new THREE.Group();
+    const slabs = [], crags = [], frames = [];
+    // slabs: the solid mass, 8 m proud of the mouth and 20 m deep
+    for (let x = -260; x < 260; x += 13) {
+      const c = Math.max(0, 1 - Math.abs(x) / 280);
+      const x0 = x + r(-1, 0), x1 = x + 14, h = 24 + 34 * c * r(0.7, 1);
+      if (x1 < -MOUTH_W || x0 > MOUTH_W) slabs.push([x0, x1, -14, h, r(-20, 0), r(2, 8)]);
+    }
+    slabs.push([-26, -MOUTH_W, -14, 52, -20, 3], [MOUTH_W, 26, -14, 46, -20, 3.5]);
+    slabs.push([-15, 2, MOUTH_H, 50, -20, 5], [1, 15, MOUTH_H + 0.8, 56, -20, 3]);
+    // crags: great rock spikes leaning on the front, bigger towards the edges
+    for (let k = 0; k < 46; k++) {
+      const x = (k % 2 ? 1 : -1) * (22 + Math.pow(r(0, 1), 1.4) * 230), w = r(16, 38);
+      crags.push([x, -14, r(-6, 4), r(45, 110) * (1 - Math.abs(x) / 600), w, r(0, 6)]);
+    }
+    // the peaks over the mouth, standing on the slabs
+    for (let k = 0; k < 12; k++) crags.push([-44 + k * 8 + r(-3, 3), 22, r(-12, -4), r(55, 95) * (1 - Math.abs(k - 5.5) * 0.07), r(24, 34), r(0, 6)]);
+    const flank = crags.length;
+    crags.push([-19, -14, 3, 62, 15, 1], [20, -14, 2, 74, 16, 4]);
+    // fangs over the mouth
+    for (let k = 0; k < 9; k++) {
+      const x = -8.5 + k * 2.1, len = 3 + 4.5 * Math.abs(x) / 9 + r(-0.8, 0.8);
+      const f = [x, MOUTH_H + 2, r(4, 6), -(len + 2), r(2, 3.2), r(0, 6)];
+      crags.push(f); frames.push(f);
+    }
+    frames.push(crags[flank], crags[flank + 1]);
+    const box = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), sandMat, slabs.length);
+    slabs.forEach((b, i) => {
+      _p.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2); _s.set(b[1] - b[0], b[3] - b[2], b[5] - b[4]);
+      box.setMatrixAt(i, _m.compose(_p, _q.identity(), _s)); box.setColorAt(i, _c.setScalar(r(0.03, 0.06)));
+    });
+    const spikes = (geo, mat, list, col) => {
+      const m = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((b, i) => { m.setMatrixAt(i, shapeMatrix(b[0], b[1], b[2], b[3], b[4], b[5], 0)); m.setColorAt(i, col()); });
+      return m;
+    };
+    this.parts = [box, spikes(rock.solid, sandMat, crags, () => _c.setScalar(r(0.03, 0.09))),
+      spikes(rock.frame, neonMat, frames, () => _c.setHex(0xff2bd6))];
+    for (const m of this.parts) { m.frustumCulled = false; g.add(m); }
+    g.visible = false;
+    scene.add(g);
+    // Closes the cave off where the track hasn't been drawn yet, in the fog's own colour
+    // ahead and in black behind you.
+    const plug = () => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(32, 34), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false, side: THREE.DoubleSide }));
+      m.visible = false; m.frustumCulled = false; scene.add(m);
+      return m;
+    };
+    this.plugs = [plug(), plug()];
+  }
+
+  // Returns how deep in the dark you are, 0 to 1.
+  update(track, s, origin, first, last, fog) {
+    const cave = track.caves.find(c => c.s1 + 320 > s);
+    const [ahead, behind] = this.plugs;
+    ahead.visible = behind.visible = this.group.visible = false;
+    if (!cave) return 0;
+    const smooth = THREE.MathUtils.smoothstep;
+    // the way in, until you're well inside; then the way out
+    const out = s > cave.s0 + 60 && cave.x1 !== null;
+    const at = out ? cave.s1 - 20 : cave.s0, x = out ? cave.x1 : cave.x0;
+    if (at - s < CLIFF_FAR) {
+      const k = out ? 1 : 1 - smooth(cave.s0 - s, CLIFF_FULL, CLIFF_FAR);
+      this.group.visible = k > 0.01 && (!out || s > cave.s1 - 30);   // the back wall can't be seen from inside
+      this.group.scale.set(1, Math.max(0.01, k), out ? -1 : 1);
+      this.group.position.set(x, -14 * (1 - k), -(at - origin) - (out ? 20 : 0));
+    }
+    const put = (m, row, dark) => {
+      m.visible = true;
+      m.position.set(row.cx, 3, -(row.s - origin));
+      if (dark) m.material.color.setScalar(0.002); else m.material.color.copy(fog);
+    };
+    const L = track.rows.get(last), F = track.rows.get(first);
+    if (L && L.cave) put(ahead, { cx: L.cx, s: L.s1 - 0.1 });
+    else if (cave.s0 > s && L && cave.s0 >= L.s1 && this.group.visible) put(ahead, { cx: cave.x0, s: cave.s0 + 1 });
+    if (F && F.cave && s > cave.s0 + 14) put(behind, { cx: F.cx, s: F.s0 + 0.1 }, true);
+    else if (out && s > cave.s1) put(behind, { cx: cave.x1, s: cave.s1 - 8 }, true);   // looking back at the way out
+    return smooth(s, cave.s0 - 10, cave.s0 + 50) * (1 - smooth(s, cave.s1 - 200, cave.s1 - 10));
+  }
+}
+const CLIFF_FAR = 580, CLIFF_FULL = 330;   // metres off when it starts to rise, and when it's all up
+
 export class TrackView {
   constructor(scene, renderer) {
     const box = new THREE.BoxGeometry(1, 1, 1);
-    this.sand = inst(box, makeSandMaterial(renderer), 3200);
-    this.neon = inst(box.clone(), makeNeonMaterial(), 4500);
+    const sandMat = makeSandMaterial(renderer), neonMat = makeNeonMaterial(), rock = rockGeo(), ob = obeliskGeo();
+    this.sand = inst(box, sandMat, 3200);
+    this.neon = inst(box.clone(), neonMat, 4500);
+    this.shapes = {
+      obelisk: [inst(ob.solid, sandMat, 700), inst(ob.frame, neonMat, 700)],
+      cone: [inst(rock.solid, sandMat, 1500), inst(rock.frame, neonMat, 1500)],
+    };
+    this.cliff = new Cliff(scene, sandMat, neonMat, rock);
     this.keep = new THREE.InstancedBufferAttribute(new Float32Array(4500), 1);
     this.neon.geometry.setAttribute('aKeep', this.keep);
     const spikeGeo = new THREE.ConeGeometry(0.42, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0);
@@ -236,7 +387,7 @@ export class TrackView {
     this.gems = inst(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 500);
     this.glow = inst(new THREE.OctahedronGeometry(0.55), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 500);
     this.glow.renderOrder = 5;
-    for (const m of [this.sand, this.neon, this.spikes, this.gems, this.glow]) scene.add(m);
+    for (const m of [this.sand, this.neon, this.spikes, this.gems, this.glow, ...this.shapes.obelisk, ...this.shapes.cone]) scene.add(m);
     this.version = -1;
     this.origin = -1;
   }
@@ -251,12 +402,25 @@ export class TrackView {
   }
 
   // Rewrites the static instances when rows are added/removed or the origin moves.
-  rebuild(track, origin) {
-    if (track.version === this.version && origin === this.origin) return;
-    this.version = track.version; this.origin = origin;
+  // The track is built further ahead than this draws it (last: the furthest row to draw), so a
+  // cave's cliff can be put in place while it's still far off.
+  rebuild(track, origin, last) {
+    if (track.version === this.version && origin === this.origin && last === this.last) return;
+    this.version = track.version; this.origin = origin; this.last = last;
+    const count = { obelisk: 0, cone: 0 }, lit = { obelisk: 0, cone: 0 };   // plain rocks have no frame
     let ns = 0, nn = 0, np = 0;
     const S = this.sand, Nn = this.neon, P = this.spikes;
     for (const row of track.rows.values()) {
+      if (row.i > last) continue;
+      for (const o of row.shapes) {
+        const [solid, frame] = this.shapes[o.kind], k = count[o.kind];
+        if (k >= solid.instanceMatrix.count) continue;
+        count[o.kind]++;
+        shapeMatrix(o.x, o.y, -(o.s - origin), o.h, o.w, o.yaw, o.lean);
+        solid.setMatrixAt(k, _m); solid.setColorAt(k, _c.setHex(o.c));
+        if (o.n === null) continue;
+        frame.setMatrixAt(lit[o.kind], _m); frame.setColorAt(lit[o.kind]++, _c.setHex(o.n));
+      }
       for (const b of row.sand) if (ns < S.instanceMatrix.count) this.box(S, ns++, b, origin);
       for (const b of row.neon) if (nn < Nn.instanceMatrix.count) { this.keep.array[nn] = b.keep ? 1 : 0; this.box(Nn, nn++, b, origin); }
       for (const sp of row.spikes) {
@@ -266,7 +430,8 @@ export class TrackView {
       }
     }
     this.keep.needsUpdate = true;
-    for (const [m, n] of [[S, ns], [Nn, nn], [P, np]]) {
+    for (const [m, n] of [[S, ns], [Nn, nn], [P, np],
+      ...Object.keys(count).flatMap(k => [[this.shapes[k][0], count[k]], [this.shapes[k][1], lit[k]]])]) {
       m.count = n; m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
@@ -277,7 +442,7 @@ export class TrackView {
     let n = 0;
     const G = this.gems, W = this.glow, max = G.instanceMatrix.count;
     for (const row of track.rows.values()) for (const c of row.crystals) {
-      if (!c.alive || n >= max) continue;
+      if (!c.alive || n >= max || row.i > this.last) continue;
       _p.set(c.x, c.y + Math.sin(t * 3 + c.ph) * 0.12, -(c.s - origin));
       _q.setFromEuler(_e.set(0, t * 2.2 + c.ph, 0.3));
       // boost crystals are tall green spindles, so they read by shape as well as colour

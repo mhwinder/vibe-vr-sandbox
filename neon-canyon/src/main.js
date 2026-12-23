@@ -1,7 +1,7 @@
 // NEON CANYON: bootstrap, physics and the frame loop.
 import * as THREE from 'three';
 import { BUILD, PLAYER, VIBE, BOOST, VR, VIEW } from './config.js';
-import { Track, ROW, STRAFE, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
+import { Track, ROW, STRAFE, GENS, SECTION_LEN, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
 import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, hueFog } from './world.js';
 import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
 import { Input } from './input.js';
@@ -51,11 +51,12 @@ class Game {
 
     // lights: the low sun ahead backlights everything (silhouettes, glinting sand),
     // a dim violet fill from behind, and a lamp that rides with you
-    scene.add(new THREE.HemisphereLight(0x6a4a8a, 0x08060e, 0.8));
+    this.hemi = new THREE.HemisphereLight(0x6a4a8a, 0x08060e, 0.8);
+    scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xff7a4a, 1.7);
     this.sun.position.copy(SUN_DIR).multiplyScalar(100);
     this.rig.add(this.sun); this.rig.add(this.sun.target);
-    const fill = new THREE.DirectionalLight(0x7a6cff, 0.7);
+    const fill = this.fill = new THREE.DirectionalLight(0x7a6cff, 0.7);
     fill.position.set(10, 20, 40);
     this.rig.add(fill); this.rig.add(fill.target);
     this.lamp = new THREE.PointLight(0xa8ecff, 45, 40, 1.4);
@@ -92,6 +93,8 @@ class Game {
     this.opts = { hop: VR.hop, lean: VR.lean };
     try { Object.assign(this.opts, JSON.parse(localStorage.getItem('neon-canyon-opts') || '{}')); } catch (e) { /* ignore */ }
 
+    // ?sector=N, or the start card's list
+    this.startSector = Math.max(0, (parseInt(params.get('sector'), 10) || 1) - 1);
     this.time = 0;
     this.last = performance.now();
     this.paused = false;
@@ -111,6 +114,21 @@ class Game {
 
   get xr() { return this.renderer.xr.isPresenting; }
 
+  // The cave: the sky's light goes out and your lamp takes over. k: 0 outside, 1 deep inside.
+  setDark(k) {
+    if (k === this.dark) return;
+    this.dark = k;
+    const mix = (a, b) => a + (b - a) * k;
+    this.sun.intensity = mix(1.7, 0.12);
+    this.hemi.intensity = mix(0.8, 0.9);
+    this.fill.intensity = mix(0.7, 1.3);
+    this.lamp.intensity = mix(45, 130);
+    this.lamp.distance = mix(40, 60);
+    this.scene.environmentIntensity = mix(0.6, 0.4);
+    this.scene.fog.near = mix(VIEW.fogNear, 20);
+    this.scene.fog.far = mix(VIEW.fogFar, VIEW.caveFogFar);
+  }
+
   // ── runs ────────────────────────────────────────────────────────────────────
 
   newRun(seed) {
@@ -127,7 +145,18 @@ class Game {
     this.sector = 0;
     this.setHue(hueOf(0) / 360);
     this.deathKind = '';
-    this.track.ensure(VIEW.aheadRows);
+    // a practice run starts at another sector (its score doesn't count as a best)
+    this.practice = this.startSector > 0;
+    if (this.practice) {
+      this.sector = this.startSector;
+      this.P.s = this.sector * SECTION_LEN + 1;
+      this.origin = Math.floor(this.P.s / VIEW.rebase) * VIEW.rebase;
+      this.setHue(hueOf(this.sector) / 360);
+    }
+    const pr = Math.floor(this.P.s / ROW);
+    this.track.ensure(pr + VIEW.planRows);
+    this.track.prune(pr - VIEW.behindRows);
+    if (this.practice) this.P.x = this.track.rows.get(pr).lane;
     this.ship.visible = true;
   }
 
@@ -136,10 +165,10 @@ class Game {
     if (this.state === 'run') return;
     if (this.state !== 'ready') this.newRun();
     this.state = 'run';
-    this.P.speed = speedAt(0) * 0.7;
-    this.audio.drums = true; this.audio.level = 0;
+    this.P.speed = speedAt(this.P.s) * 0.7;
+    this.audio.drums = true; this.audio.level = this.sector;
     this.head.zeroX = this.camera.position.x;
-    this.showBanner(`SECTOR 1 · ${sectorOf(0).gen.name}`);
+    this.showBanner(`SECTOR ${this.sector + 1} · ${sectorOf(this.P.s).gen.name}`);
     this.setOverMsg(null);
   }
 
@@ -190,7 +219,7 @@ class Game {
       this.input.pulse(1, 400);
     }
     const sc = this.score();
-    this.newBest = sc > this.best;
+    this.newBest = sc > this.best && !this.practice;
     if (this.newBest) { this.best = sc; localStorage.setItem(BEST_KEY, String(sc)); }
   }
 
@@ -297,7 +326,7 @@ class Game {
     this.boostT = Math.max(0, this.boostT - dt);
     this.tailT = this.boostT > 0 ? 0 : this.tailT + dt;
     // the shield holds until you're back at normal speed with a clear bit of floor in front
-    if (this.boostT <= 0 && P.speed <= speedAt(P.s) + 0.5 && this.clearAhead()) { this.shield = false; return; }
+    if (this.boostT <= 0 && P.grounded && P.speed <= speedAt(P.s) + 0.5 && this.clearAhead()) { this.shield = false; return; }
     if (this.time - (this.trailT || 0) > 0.03) {
       this.trailT = this.time;
       this.fx.burst(3, P.x + (Math.random() - 0.5) * 0.8, P.y + 0.3, -(P.s - this.origin) + 1, C.green, 2, { life: 0.5, grav: 0 });
@@ -327,7 +356,13 @@ class Game {
     for (let i = Math.floor(P.s / ROW); i * ROW < P.s + P.speed * 0.7; i++) {
       const row = this.track.rows.get(i);
       if (!row || (!row.walls && this.boostT > 0)) continue;
-      const a = row.eL + HW + 0.2, b = row.eR - HW - 0.2;
+      let [f0, f1] = [row.eL, row.eR];
+      if (this.boostT <= 0 && row.floor.length) {
+        // the nearest piece of floor
+        const off = f => Math.max(f[0] - P.x, P.x - f[1], 0);
+        [f0, f1] = row.floor.reduce((m, f) => (off(f) < off(m) ? f : m));
+      }
+      const a = f0 + HW + 0.2, b = f1 - HW - 0.2;
       if (Math.max(lo, a) > Math.min(hi, b)) break;
       lo = Math.max(lo, a); hi = Math.min(hi, b);
       const t = Math.max(0.1, (row.s0 - P.s - HD) / P.speed - 0.05);
@@ -406,7 +441,17 @@ class Game {
     const P = this.P;
     if (this.autoBoost) this.fireBoost();
     const ahead = this.track.rows.get(Math.floor((P.s + 3) / ROW));
-    const lane = ahead ? ahead.lane : P.x;
+    let lane = ahead ? ahead.lane : P.x;
+    // on another piece of floor from the lane: jump over if it's near enough, or wait for a way across
+    const on = (f, x) => x > f[0] && x < f[1];
+    const mine = ahead?.floor.find(f => on(f, P.x)), its = ahead?.floor.find(f => on(f, lane));
+    if (mine && its && mine !== its && !this.shield) {
+      const right = its[0] > mine[1], sea = right ? its[0] - mine[1] : mine[0] - its[1];
+      const toEdge = right ? mine[1] - P.x : P.x - mine[0];
+      if (sea > 5.2) lane = clamp(lane, mine[0] + 1, mine[1] - 1);
+      else if (toEdge < 0.6 && Math.abs(P.vx) > 7) P.jumpBuf = PLAYER.jumpBuffer;
+      else if (toEdge < 0.6 && P.grounded) lane = (mine[0] + mine[1]) / 2;   // too slow: take a run-up
+    }
     const lead = 1 + P.speed * 0.1;
     for (let d = 1; d <= 8; d += 0.5) {
       const row = this.track.rows.get(Math.floor((P.s + HD + d) / ROW));
@@ -415,7 +460,10 @@ class Game {
       const spiky = row.hazards.some(hz => hz.s0 - (P.s + HD) < lead && hz.s0 > P.s && P.x + HW > hz.x0 && P.x - HW < hz.x1);
       if ((!onFloor && d < lead) || spiky) { P.jumpBuf = PLAYER.jumpBuffer; break; }
     }
-    return clamp((lane - P.x) * 1.5, -1, 1);
+    if (!P.grounded && this.steerWas) return this.steerWas;   // hold the stick over in the air
+    const steer = clamp((lane - P.x) * 1.5, -1, 1);
+    this.steerWas = mine && its && mine !== its ? steer : 0;
+    return steer;
   }
 
   // Head tracking in VR: hop to jump, lean to strafe.
@@ -504,10 +552,11 @@ class Game {
 
     // grow the track ahead, drop it behind, and keep the origin near you
     const pr = Math.floor(P.s / ROW);
-    this.track.ensure(pr + VIEW.aheadRows);
+    this.track.ensure(pr + VIEW.planRows);
     this.track.prune(pr - VIEW.behindRows);
     while (P.s - this.origin > VIEW.rebase) { this.origin += VIEW.rebase; this.fx.shiftZ(VIEW.rebase); }
-    this.view.rebuild(this.track, this.origin);
+    this.view.rebuild(this.track, this.origin, pr + VIEW.aheadRows);
+    this.setDark(this.view.cliff.update(this.track, P.s, this.origin, pr - VIEW.behindRows, pr + VIEW.aheadRows, this.scene.fog.color));
     this.view.updateGems(this.track, this.origin, this.time);
 
     const z = -(P.s - this.origin);
@@ -638,6 +687,14 @@ class Game {
     const save = () => { this.opts.hop = hop.checked; this.opts.lean = lean.checked; localStorage.setItem('neon-canyon-opts', JSON.stringify(this.opts)); };
     hop.addEventListener('change', save); lean.addEventListener('change', save);
 
+    const from = document.getElementById('opt-sector');
+    GENS.forEach((g, i) => from.add(new Option(`${i + 1} · ${g.name}`, i)));
+    if (this.startSector < GENS.length) from.value = this.startSector;
+    from.addEventListener('change', () => {
+      this.startSector = Number(from.value);
+      if (this.state === 'ready' || this.state === 'over') { this.newRun(); this.state = 'ready'; this.setOverMsg(null); }
+    });
+
     const show = v => { overlay.classList.toggle('hidden', !v); document.body.classList.toggle('playing', !v); this.playing = !v; };
     this.playing = false;
     deskBtn.addEventListener('click', () => { show(false); this.start(); document.getElementById('c').focus(); });
@@ -688,14 +745,14 @@ window.addEventListener('DOMContentLoaded', () => {
       game: g,
       get P() { return g.P; },
       get state() { return g.state; },
-      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.aheadRows); },
+      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.planRows); },
       // run the game without drawing, at a fixed 60 Hz, for soak tests
       sim(seconds) {
         const dt = 1 / 60;
         for (let t = 0; t < seconds && g.state === 'run'; t += dt) {
           g.update(dt);
           const pr = Math.floor(g.P.s / ROW);
-          g.track.ensure(pr + VIEW.aheadRows); g.track.prune(pr - VIEW.behindRows);
+          g.track.ensure(pr + VIEW.planRows); g.track.prune(pr - VIEW.behindRows);
           while (g.P.s - g.origin > VIEW.rebase) g.origin += VIEW.rebase;
         }
         return { state: g.state, kind: g.deathKind, s: g.P.s, x: g.P.x, y: g.P.y, crystals: g.crystals, missed: g.missed, vibe: g.vibe };

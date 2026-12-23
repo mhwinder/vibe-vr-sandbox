@@ -11,10 +11,10 @@
     html, body { margin: 0; height: 100%; background: #1d0f24; overflow: hidden; color: #f4e8ff;
       font-family: ui-monospace, Menlo, Consolas, "Roboto Mono", monospace; }
     #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
-    #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10;
+    #overlay { position: fixed; inset: 0; display: flex; align-items: safe center; justify-content: center; overflow-y: auto; z-index: 10;
       background: radial-gradient(ellipse at 50% 60%, rgba(255,43,214,0.12), rgba(8,4,14,0.75) 75%); }
     #overlay.hidden { display: none; }
-    .card { text-align: center; padding: 34px 44px; max-width: 700px; background: rgba(10, 6, 16, 0.9);
+    .card { text-align: center; padding: 26px 44px; max-width: 760px; background: rgba(10, 6, 16, 0.9);
       border: 1px solid #ff2bd6; border-radius: 6px; box-shadow: 0 0 40px rgba(255,43,214,0.35), inset 0 0 30px rgba(0,240,255,0.08); }
     h1 { margin: 0; font-size: 56px; letter-spacing: 0.14em; color: #00f0ff; font-weight: 700;
       text-shadow: 0 0 12px rgba(0,240,255,0.7), 0 0 30px rgba(255,43,214,0.5); }
@@ -26,6 +26,8 @@
     button:disabled { opacity: 0.35; cursor: not-allowed; }
     #xr-status { margin-top: 14px; font-size: 12px; color: #b9a8c8; }
     .opts { margin-top: 14px; font-size: 13px; color: #d8c8e8; }
+    .opts select { font: inherit; color: #f4e8ff; background: #10202a; border: 1px solid #00a8c0; border-radius: 4px; padding: 4px 8px; }
+    .dim { color: #b9a8c8; }
     .opts label { margin: 0 10px; cursor: pointer; }
     .keys { margin-top: 20px; text-align: left; font-size: 12px; line-height: 1.75; color: #d0c4dc; columns: 2; column-gap: 26px; }
     .keys b { color: #00f0ff; font-weight: normal; }
@@ -73,6 +75,9 @@
         <label><input type="checkbox" id="opt-hop" /> hop to jump (VR)</label>
         <label><input type="checkbox" id="opt-lean" /> lean to strafe (VR)</label>
       </div>
+      <div class="opts">
+        <label>start at <select id="opt-sector"></select></label> <span class="dim">(only runs from 1 set a best)</span>
+      </div>
       <div class="keys">
         <b>VR</b> either stick: strafe<br />
         <b>VR</b> or lean your head left / right<br />
@@ -84,9 +89,9 @@
         <b>A / D</b> or <b>← / →</b> strafe<br />
         <b>Space / W / ↑</b> jump · <b>Shift / E</b> boost<br />
         <b>Esc / P</b> pause · <b>M</b> mute<br />
-        Side-swiping walls is fine. Head-on, spikes,<br />
-        falling in the ocean, or running out of vibe<br />
-        ends the run. Missing cyan crystals costs vibe;<br />
+        Side-swiping walls is fine. Head-on, spikes,
+        falling in the ocean, or running out of vibe
+        ends the run. Missing cyan crystals costs vibe;
         three green ones fill your boost.
       </div>
       <a class="back" href="../" data-vr="back">← BACK TO HUB</a> · <a class="back" href="about.html">ABOUT</a>

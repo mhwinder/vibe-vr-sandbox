@@ -118,6 +118,7 @@ const Canyon = {
         const h2 = h + (2 + 3 * (n * 0.5 + 0.5) + T.r(0, 2.5)) * ramp;
         const xa2 = side < 0 ? edge - 12 : edge + 3, xb2 = side < 0 ? edge - 3 : edge + 12;
         T.sand(row, xa2, xb2, FLOOR_Y0, h2, s0, s1, grayHex(T.r(0.09, 0.16)), false);
+        if (k === 0) T.highWall(row, edge, side, 11, 24 * ramp, 42 * ramp);
 
         // Outline wall faces that jut into your path after a step: these
         // are the ones that kill you head-on.
@@ -237,7 +238,174 @@ const Pillars = {
   },
 };
 
-export const GENS = [Canyon, Causeway, Pillars];
+const Cave = {
+  name: 'NEON CAVE',
+  hue: 0,
+  walls: true,
+  cave: true,    // roofed over: a cliff face stands at each end, and the sky's light goes out
+  row(T, row, d, spd) {
+    const st = T.st, rs = st.rowInSec, left = SECTION_ROWS - rs;
+    if (rs === 0) st.w = 14;   // the full width right from the mouth
+    st.w += clamp(14 - 3 * d - st.w, -0.5, 0.5);
+    const ev = T.eventTick();
+    const prevL = st.eL, prevR = st.eR;
+
+    // Steps left and right like the canyon, but straight at the mouth and the way out,
+    // so the cliff faces fit round them.
+    let stepped = false;
+    if (!st.ev && !ev && st.cool <= 0 && rs > 8 && left > 8 && --st.stepT <= 0) {
+      const half = st.w / 2 - 1.8;
+      for (let k = 0; k < 8 && !stepped; k++) {
+        const sgn = st.cx > 25 ? -1 : st.cx < -25 ? 1 : (T.chance(0.5) ? 1 : -1);
+        const nc = st.cx + sgn * T.r(1.5, 3 + 2 * d);
+        if (Math.abs(nc - st.lane) <= half) { st.cx = nc; stepped = true; }
+      }
+      st.stepT = stepped ? T.ri(6, 11) : 2;
+    }
+    const eL = st.cx - st.w / 2, eR = st.cx + st.w / 2;
+    st.eL = eL; st.eR = eR;
+    const [cl0, cl1] = T.laneStep(eL + 1.6, eR - 1.6, spd);
+    if (ev !== 'gap') T.floor(row, eL, eR);
+
+    const H = 11 + 1.6 * Math.sin(row.i * 0.21 + st.phase);   // the roof, 9.4 to 12.6 m up
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? eL : eR, prevEdge = side < 0 ? prevL : prevR;
+      const span = (a, b) => (side < 0 ? [edge - b, edge - a] : [edge + a, edge + b]);
+      const juts = side < 0 ? edge - prevEdge : prevEdge - edge;
+      const jut = stepped && juts > 0.5;
+      // What you bump into is a plain box at the edge. What you see is a kerb there, a wall set
+      // back behind it, and rock spikes filling the space between.
+      const [bx0, bx1] = span(0, 8);
+      row.solids.push({ x0: bx0, x1: bx1, y0: FLOOR_Y0, y1: 7, s0: row.s0, s1: row.s1 });
+      T.sand(row, bx0, bx1, FLOOR_Y0, 0.3, row.s0, row.s1, grayHex(T.r(0.08, 0.13)), false);
+      T.sand(row, ...span(jut ? 0 : 1, 8), 0.3, H + 5, row.s0, row.s1, grayHex(T.r(0.1, 0.16)), false);
+      for (let k = 0; k < 2; k++) {
+        const w = T.r(3, 4.6), s = row.s0 + 1 + k * 2 + T.r(-0.6, 0.6);
+        T.cone(row, edge + side * (w * 0.5 + 0.05), s, -0.5, T.r(5, 12), w, T.chance(0.18) ? C.purple : null);
+        const v = T.r(3, 5.5);
+        T.cone(row, edge + side * T.r(-2.4, 0.5), s, H + 1.5, -T.r(3.5, H + 1.5 - CAVE_CLEAR), v, T.chance(0.15) ? C.magenta : null);
+      }
+      if (jut) {
+        T.neon(row, edge - 0.05, edge + 0.05, 0, 5.6, row.s0 - 0.05, row.s0 + 0.05, C.cyan);
+        T.lineX(row, Math.min(edge, prevEdge), Math.max(edge, prevEdge), row.s0, C.cyan, 0.04);
+      }
+    }
+    for (let k = 0; k < 3; k++) {
+      const x0 = eL + st.w * k / 3, x1 = eL + st.w * (k + 1) / 3;
+      T.sand(row, x0 - 0.01, x1 + 0.01, H + T.r(-0.5, 0.8), H + 5, row.s0, row.s1, grayHex(T.r(0.07, 0.13)), false);
+    }
+    // a lumpy roof
+    for (let k = 0; k < 3; k++) T.cone(row, T.r(eL, eR), T.r(row.s0, row.s1), H + 1.2, -T.r(2, 4), T.r(4, 6.5), null);
+    // Stalactites. Their tips stay CAVE_CLEAR up, well above a standing player's head mid-jump.
+    const n = T.ri(1, 3);
+    for (let k = 0; k < n; k++) {
+      const len = T.r(1.5, H - CAVE_CLEAR);
+      T.cone(row, T.r(eL + 0.3, eR - 0.3), T.r(row.s0 + 0.5, row.s1 - 0.5), H + 1, -(len + 1), T.r(0.9, 2.2), T.chance(0.6) ? C.purple : C.cyanDim);
+    }
+
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, stepped, {
+      gapP: 0.025 + 0.03 * d, spikeEvP: 0.04 + 0.05 * d,
+      colP: 0.4 + 0.45 * d, colMax: 1.5 + 2.5 * d, sizeMin: 1.4, sizeMax: 2.4, hMin: 2.6, hMax: 5.5,
+      spikeP: 0.3 + 0.15 * d,
+      col: (x, s, size, h) => T.stalagmite(row, x, s, size, h, H),
+    });
+  },
+};
+const CAVE_CLEAR = 5.2;
+
+// A flooded gorge: a ledge along the foot of each high wall, with the sea between. It runs in
+// stretches, and the safe lane keeps to one ledge, crossing only on a deck:
+//   jump   ledges wide, sea narrow: you can jump across
+//   wide   ledges thin, sea too wide to jump, but there are platforms on piers down the middle
+//   broken the ledge the lane isn't on has fallen in. Only ever follows a `jump`
+//   deck   a bridge from wall to wall, where the lane changes sides
+const GORGE_INNER = { jump: 2.5, wide: 4.8, broken: 2.8, deck: 0 };   // half the sea's width
+const Gorge = {
+  name: 'SUNKEN GORGE',
+  hue: 0,
+  walls: true,
+  row(T, row, d, spd) {
+    const st = T.st, rs = st.rowInSec, left = SECTION_ROWS - rs;
+    const secs = t => Math.ceil(spd * t / ROW);   // rows in t seconds
+    if (rs === 0) st.gorge = { mode: 'deck', n: 0, min: 8, side: st.lane >= st.cx ? 1 : -1, next: 'jump', plat: 0 };
+    const g = st.gorge;
+    st.w += clamp(16 - st.w, -0.5, 0.5);
+    const cx = st.cx, eL = cx - st.w / 2, eR = cx + st.w / 2;
+    st.eL = eL; st.eR = eR;
+    const ev = T.eventTick();
+
+    // Which stretch? A new one starts only once the lane fits it, so the lane is never cut off.
+    const range = m => [Math.min(GORGE_INNER[m] + 1.1, 6), st.w / 2 - 1.6];
+    const ending = left <= 26;                     // finish on a deck, whichever side you're on
+    if (ending) g.next = 'deck';
+    else if (!g.next && g.n >= g.min) {
+      g.next = g.mode !== 'jump' ? 'jump' : T.chance(0.4) ? 'wide' : T.chance(0.5) ? 'broken' : 'deck';
+    }
+    if (g.next && g.mode !== g.next && !ev && !st.ev && (ending || g.n >= g.min)) {
+      const [a, b] = range(g.next), off = (st.lane - cx) * g.side;
+      if (g.next === 'deck' || (off >= a - 0.01 && off <= b + 0.01)) {
+        g.mode = g.next; g.next = null; g.n = 0; g.plat = 0;
+        if (g.mode === 'deck' && !ending) g.side = -g.side;
+        g.min = { jump: secs(2.2), wide: secs(2.5), broken: secs(1.5), deck: secs(0.6) }[g.mode];
+      }
+    }
+    g.n++;
+    let [lo, hi] = range(g.mode === 'deck' ? 'jump' : g.mode);
+    if (g.next && g.next !== 'deck') [lo, hi] = range(g.next);
+    if (g.mode === 'jump' && g.next === 'deck') hi = lo + 0.5;
+    const [cl0, cl1] = T.laneToward(cx + (g.side > 0 ? lo : -hi), cx + (g.side > 0 ? hi : -lo), spd, g.mode === 'deck' ? 0.65 : 0.5);
+
+    const inner = GORGE_INNER[g.mode];
+    let strips = [[eL, cx - inner], [cx + inner, eR]];
+    if (g.mode === 'deck') strips = [[eL, eR]];
+    if (g.mode === 'broken') strips = [strips[g.side > 0 ? 1 : 0]];
+    if (ev !== 'gap') {
+      if (g.mode === 'deck') {
+        // solid ledges with a thin span between them, on piers
+        T.floor(row, eL, eR, -0.7);
+        T.sand(row, eL, cx - 4.5, FLOOR_Y0, -0.7, row.s0, row.s1, grayHex(0.06), false);
+        T.sand(row, cx + 4.5, eR, FLOOR_Y0, -0.7, row.s0, row.s1, grayHex(0.06), false);
+        if (g.n % 4 === 2) T.sand(row, cx - 0.8, cx + 0.8, FLOOR_Y0, -0.7, row.s0 + 1, row.s0 + 3, grayHex(0.1), false);
+      } else for (const [a, b] of strips) T.floor(row, a, b);
+    }
+
+    if (g.mode === 'wide' && ev !== 'gap') {
+      const on = secs(0.45), off = secs(0.2), k = g.plat++ % (on + off);
+      if (k >= off) {
+        T.floor(row, cx - 1.7, cx + 1.7, -0.7);
+        const pier = T.sand(row, cx - 0.6, cx + 0.6, FLOOR_Y0, -0.7, row.s0 + 1, row.s0 + 3, grayHex(0.12), false);
+        T.lineS(row, cx - 0.62, pier.s0, pier.s1, C.magenta, -5);
+        if (k === off + 1 && T.chance(0.2)) T.crystal(row, cx, 0.9, row.s0 + 2, 'gold');
+      }
+    }
+    // an obelisk standing in the sea between the ledges
+    if (g.mode === 'jump' && !ev && !st.ev && g.n > 3 && T.chance(0.1)) {
+      T.column(row, cx + T.r(-0.6, 0.6), row.s0 + 2, T.r(1.3, 1.9), T.r(5, 10), FLOOR_Y0);
+    }
+
+    // High walls: one block a row at the bottom, then bigger, coarser ones above and behind.
+    for (const side of [-1, 1]) {
+      const edge = side < 0 ? eL : eR;
+      const span = (a, b) => (side < 0 ? [edge - b, edge - a] : [edge + a, edge + b]);
+      const nz = Math.sin(row.i * 0.31 + st.phase + side) * 0.5 + 0.5;
+      const h = 9 + 5 * nz + T.r(0, 2);
+      T.sand(row, ...span(0, 4), FLOOR_Y0, h, row.s0, row.s1, grayHex(T.r(0.12, 0.2)));
+      T.lineS(row, edge - side * 0.04, row.s0, row.s1, C.purple, h);
+      T.highWall(row, edge, side, 3.5, 24, 40);
+    }
+
+    const calm = g.mode === 'deck' && !ending, noEv = calm || ending || g.next;
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, false, {
+      strips,
+      gapP: noEv ? 0 : 0.04 + 0.04 * d, spikeEvP: noEv ? 0 : 0.03 + 0.04 * d,
+      colP: calm || g.mode === 'wide' ? 0 : 0.25 + 0.35 * d, colMax: 1 + 1.5 * d, sizeMin: 1, sizeMax: 1.6, hMin: 4, hMax: 8,
+      spikeP: calm ? 0 : 0.15 + 0.1 * d,
+    });
+  },
+};
+
+// The order they come in. The causeway's open sea is where you see the cave's cliff coming.
+export const GENS = [Canyon, Causeway, Cave, Pillars, Gorge];
 
 export function sectorOf(dist) {
   const idx = Math.floor(Math.max(0, dist) / SECTION_LEN);
@@ -260,12 +428,14 @@ export class Track {
     this.rows = new Map();
     this.next = -4;   // a short runway behind the start
     this.version = 0;
+    this.caves = [];   // { s0, s1, x0, x1 }: where each cave starts and ends, for its cliff faces
     this.st = {
       cx: 0, w: 13, eL: -6.5, eR: 6.5,
       lane: 0, laneT: 0, laneTimer: 0,
       cool: 20, stepT: 8, ev: null, fork: null,   // cool 20: a calm warm-up at the very start
       sec: -1, gen: null, rowInSec: 0,
       phase: this.rng() * 100, prevFloor: [],
+      gorge: null,
       nextCrystal: 8, crystalN: 0,
     };
   }
@@ -290,12 +460,15 @@ export class Track {
       st.rowInSec = 0;
       st.cool = Math.max(st.cool, 5);
       st.fork = null;
+      if (st.gen.cave) this.caves.push({ s0: dist, s1: dist + SECTION_LEN, x0: st.cx, x1: null });
     }
     const row = {
       i, s0: dist, s1: dist + ROW,
-      sand: [], solids: [], hazards: [], neon: [], spikes: [], crystals: [], floor: [],
+      sand: [], solids: [], hazards: [], neon: [], shapes: [], spikes: [], crystals: [], floor: [],
     };
     st.gen.row(this, row, d, spd);
+    row.cx = st.cx; row.cave = !!st.gen.cave;
+    if (row.cave && st.rowInSec === SECTION_ROWS - 1) this.caves[this.caves.length - 1].x1 = st.cx;
     row.eL = st.eL; row.eR = st.eR; row.walls = !!st.gen.walls;
     row.lane = st.lane;   // where the guaranteed-safe path is at the end of this row
 
@@ -326,6 +499,16 @@ export class Track {
     return [Math.min(prev, st.lane), Math.max(prev, st.lane)];
   }
 
+  // Like laneStep, but the lane walks to the range instead of being held inside it. For tracks
+  // with more than one path. rate: share of your strafe speed.
+  laneToward(lo, hi, spd, rate) {
+    const st = this.st, max = rate * STRAFE * ROW / spd, prev = st.lane;
+    if (--st.laneTimer <= 0) { st.laneT = this.r(lo, hi); st.laneTimer = this.ri(3, 8); }
+    st.laneT = clamp(st.laneT, lo, hi);
+    st.lane += clamp(st.laneT - st.lane, -max, max);
+    return [Math.min(prev, st.lane), Math.max(prev, st.lane)];
+  }
+
   // --- events: gaps and full-width spike rows, with clear approach rows ---
 
   eventTick() {
@@ -345,9 +528,10 @@ export class Track {
   hazards(row, ev, eL, eR, cl0, cl1, d, stepped, o) {
     const st = this.st, rs = st.rowInSec;
     const mid = row.s0 + ROW / 2;
+    const strips = o.strips || [[eL, eR]];   // the pieces of floor
     if (ev === 'gap') { this.laneCrystal(row, 1.6); return; }
     if (ev === 'spikes') {
-      this.spikes(row, eL + 0.1, eR - 0.1, mid);
+      for (const [a, b] of strips) this.spikes(row, a + 0.1, b - 0.1, mid);
       this.laneCrystal(row, 1.8);
       return;
     }
@@ -370,30 +554,34 @@ export class Track {
       for (let c = 0; c < n; c++) {
         for (let t = 0; t < 6; t++) {
           const size = this.r(o.sizeMin, o.sizeMax), hs = size / 2;
-          if (eR - eL < size + 0.4) break;
-          const x = this.r(eL + hs + 0.2, eR - hs - 0.2);
+          const [a, b] = strips.length > 1 ? strips[this.ri(0, strips.length - 1)] : strips[0];
+          if (b - a < size + 0.4) break;
+          const x = this.r(a + hs + 0.2, b - hs - 0.2);
           if (x + hs > cl0 - CLR && x - hs < cl1 + CLR) continue;
           if (cols.some(cx => Math.abs(cx - x) < hs + 1.8)) continue;
           const s = this.r(row.s0 + hs + 0.2, row.s1 - hs - 0.2);
-          this.column(row, x, s, size, this.r(o.hMin, o.hMax));
+          const h = this.r(o.hMin, o.hMax);
+          if (o.col) o.col(x, s, size, h); else this.column(row, x, s, size, h);
           cols.push(x);
           placed = true;
           // Risky crystal tucked beside the column.
           if (this.chance(CRYSTALS.goldByColumn)) {
             const side = x < (eL + eR) / 2 ? -1 : 1;
             const cxp = x + side * (hs + 0.7);
-            if (cxp > eL + 0.5 && cxp < eR - 0.5) this.crystal(row, cxp, 0.9, s, 'gold');
+            if (strips.some(f => cxp > f[0] + 0.5 && cxp < f[1] - 0.5)) this.crystal(row, cxp, 0.9, s, 'gold');
           }
           break;
         }
       }
     }
     if (!placed && this.chance(o.spikeP)) {
-      const lw = (cl0 - CLR) - eL, rw = eR - (cl1 + CLR);
+      // on the lane's own piece of floor, beside the lane
+      const [fL, fR] = strips.find(f => cl0 >= f[0] && cl1 <= f[1]) || [cl0, cl1];
+      const lw = (cl0 - CLR) - fL, rw = fR - (cl1 + CLR);
       const s = row.s0 + ROW / 2 + this.r(-1, 1);
       const useLeft = lw >= 1.2 && (rw < 1.2 || this.chance(0.5));
-      if (useLeft) { this.spikes(row, eL + 0.1, cl0 - CLR, s); placed = true; }
-      else if (rw >= 1.2) { this.spikes(row, cl1 + CLR, eR - 0.1, s); placed = true; }
+      if (useLeft) { this.spikes(row, fL + 0.1, cl0 - CLR, s); placed = true; }
+      else if (rw >= 1.2) { this.spikes(row, cl1 + CLR, fR - 0.1, s); placed = true; }
     }
     this.laneCrystal(row);   // the lane is clear of columns and spikes, so one always fits
   }
@@ -418,30 +606,55 @@ export class Track {
   lineX(row, x0, x1, s, c, y = 0.03) { this.neon(row, x0, x1, y - 0.03, y + 0.03, s - 0.04, s + 0.04, c); }
   lineS(row, x, s0, s1, c, y = 0.03) { this.neon(row, x - 0.04, x + 0.04, y - 0.03, y + 0.03, s0, s1, c); }
 
-  floor(row, x0, x1) {
-    this.sand(row, x0, x1, FLOOR_Y0, 0, row.s0, row.s1, grayHex(this.r(0.045, 0.06)));
+  floor(row, x0, x1, y0 = FLOOR_Y0) {
+    this.sand(row, x0, x1, y0, 0, row.s0, row.s1, grayHex(this.r(0.045, 0.06)));
     row.floor.push([x0, x1]);
     this.lineS(row, x0 + 0.04, row.s0, row.s1, C.cyanDim);
     this.lineS(row, x1 - 0.04, row.s0, row.s1, C.cyanDim);
   }
 
-  column(row, x, s, size, h) {
+  // A coarse layer of high wall behind the near ones: one big block a side every two rows, so
+  // depth costs almost nothing. (Two rows at most: rows are dropped soon after you pass them.)
+  highWall(row, edge, side, back, hMin, hMax) {
+    if (row.i % 2) return;
+    const n = Math.sin(row.i * 0.13 + this.st.phase * 2 + side * 2.3) * 0.5 + 0.5;
+    const h = Math.max(1, hMin + (hMax - hMin) * (n * 0.7 + this.r(0, 0.3)));
+    const a = back + this.r(0, 2), b = back + 15;
+    this.sand(row, side < 0 ? edge - b : edge + a, side < 0 ? edge - a : edge + b, FLOOR_Y0, h, row.s0, row.s0 + ROW * 2, grayHex(this.r(0.07, 0.13)), false);
+    this.lineS(row, edge + side * a, row.s0, row.s0 + ROW * 2, C.purple, h);
+  }
+
+  // Shapes: obelisks and rough rock cones with neon edges, drawn from (x, s) with their base at y.
+  // A negative height hangs down. n: neon colour.
+  shape(row, kind, x, s, y, h, w, n, extra) {
+    const o = { kind, x, s, y, h, w, n, c: grayHex(this.r(0.03, 0.07)), yaw: 0, lean: 0, ...extra };
+    row.shapes.push(o);
+    return o;
+  }
+  cone(row, x, s, y, h, w, n) { return this.shape(row, 'cone', x, s, y, h, w, n, { yaw: this.r(0, 6.28), c: grayHex(this.r(0.09, 0.16)) }); }
+
+  // The box you hit. Its `column` is the shapes to clear away when a boost smashes it.
+  obstacle(row, x, s, size, y0, y1, shapes) {
     const hs = size / 2;
-    const b = this.sand(row, x - hs, x + hs, -0.5, h, s - hs, s + hs, 0x070708);
-    const n0 = row.neon.length;
-    for (const cx of [x - hs, x + hs]) {
-      this.neon(row, cx - 0.045, cx + 0.045, 0, h, s - hs - 0.045, s - hs + 0.045, C.magenta);
-    }
-    this.lineX(row, x - hs, x + hs, s - hs, C.magenta, h);
-    this.lineX(row, x - hs, x + hs, s - hs, C.magenta, 0.05);
-    b.column = row.neon.slice(n0);   // its neon edges, so a boost can smash the lot
+    row.solids.push({ x0: x - hs, x1: x + hs, y0, y1, s0: s - hs, s1: s + hs, column: shapes });
+  }
+
+  column(row, x, s, size, h, y0 = -0.5) {
+    this.obstacle(row, x, s, size, y0, h, [this.shape(row, 'obelisk', x, s, y0, h - y0, size, C.magenta)]);
+  }
+
+  // A rock spike growing from the cave floor, sometimes meeting one hanging from the roof.
+  stalagmite(row, x, s, size, h, roof) {
+    const parts = [this.cone(row, x, s, -0.3, h + 0.3, size, C.magenta)];
+    const joined = this.chance(0.35);
+    if (joined) parts.push(this.cone(row, x, s, roof + 1, -(roof + 1 - h * 0.55), size * 1.3, C.magenta));
+    this.obstacle(row, x, s, size * 0.85, -0.5, joined ? roof : h, parts);
   }
 
   // Boosting through a column takes it out of the track.
   smash(row, b) {
     row.solids = row.solids.filter(o => o !== b);
-    row.sand = row.sand.filter(o => o !== b);
-    row.neon = row.neon.filter(o => !b.column.includes(o));
+    row.shapes = row.shapes.filter(o => !b.column.includes(o));
     this.version++;
   }
 
@@ -462,14 +675,11 @@ export class Track {
     row.crystals.push({ x, y, s, kind, c: KIND_COLOR[kind], alive: true, missed: false, ph: this.rng() * 6.28 });
   }
 
-  // Decorative black monoliths standing in the ocean.
+  // Decorative black obelisks standing (a little crooked) in the ocean.
   monolith(row, cx, p) {
     if (!this.chance(p)) return;
-    const side = this.chance(0.5) ? 1 : -1;
-    const x = cx + side * this.r(14, 70);
-    const w = this.r(2, 6), h = this.r(3, 28);
-    const s0 = row.s0 + this.r(0, 1.5), s1 = s0 + this.r(1.5, 2.5);
-    this.sand(row, x - w / 2, x + w / 2, -12, h, s0, s1, grayHex(this.r(0.03, 0.08)), false);
-    this.lineX(row, x - w / 2, x + w / 2, s0, this.chance(0.5) ? C.magenta : C.cyan, h);
+    const x = cx + (this.chance(0.5) ? 1 : -1) * this.r(14, 70);
+    this.shape(row, 'obelisk', x, row.s0 + this.r(0, ROW), -12, this.r(17, 44), this.r(2.5, 6), this.chance(0.5) ? C.magenta : C.cyan,
+      { yaw: this.r(-0.5, 0.5), lean: this.r(-0.07, 0.07) });
   }
 }

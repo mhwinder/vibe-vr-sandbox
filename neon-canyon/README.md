@@ -6,9 +6,13 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 
 ![The canyon](docs/hero.jpg)
 
-| Glass Causeway | Obsidian Forest | In VR |
+| Glass Causeway | The cliff ahead | Neon Cave |
 |---|---|---|
-| ![Causeway](docs/causeway.jpg) | ![Forest](docs/forest.jpg) | ![VR](docs/vr.jpg) |
+| ![Causeway](docs/causeway.jpg) | ![Cliff](docs/cliff.jpg) | ![Cave](docs/cave.jpg) |
+
+| Obsidian Forest | Sunken Gorge | In VR |
+|---|---|---|
+| ![Forest](docs/forest.jpg) | ![Gorge](docs/gorge.jpg) | ![VR](docs/vr.jpg) |
 
 | A later hue cycle | Boosting |
 |---|---|
@@ -49,24 +53,32 @@ total distance. All the numbers are in `src/track.js`.
 
 | Sector | Style | What's in it |
 |---|---|---|
-| 1, 4, 7… | **Ashen Canyon** | Walled corridor that steps left and right, with wall faces jutting into your path (outlined in cyan). Columns, spike strips, gaps |
-| 2, 5, 8… | **Glass Causeway** | Narrow open strip over the ocean, no walls. It wanders in small steps and forks into a side strip of gold crystals and spikes. More gaps |
-| 3, 6, 9… | **Obsidian Forest** | Wide floor with rails you can bump along, and dense black pillars |
+| 1, 6, 11… | **Ashen Canyon** | Deep walled corridor that steps left and right, with wall faces jutting into your path (outlined in cyan). Columns, spike strips, gaps |
+| 2, 7, 12… | **Glass Causeway** | Narrow open strip over the ocean, no walls. It wanders in small steps and forks into a side strip of gold crystals and spikes. More gaps |
+| 3, 8, 13… | **Neon Cave** | A cliff rises over the horizon, blots out the sun and swallows you. Rock spikes up from the floor and down from the roof, spike strips, gaps |
+| 4, 9, 14… | **Obsidian Forest** | Wide floor with rails you can bump along, and dense black obelisks |
+| 5, 10, 15… | **Sunken Gorge** | A ledge along each wall with the sea between: see below |
+
+**The gorge** runs in stretches (`Gorge` in `track.js`). *Jump*: the sea is 5 m wide and you can
+jump across. *Wide*: it's 9.6 m, with platforms on piers down the middle. *Broken*: one ledge has
+fallen in (only ever straight after a stretch where you could cross). *Deck*: a bridge from wall
+to wall. The safe lane, and so the cyan crystals, keep to one ledge and change sides on decks.
+
+**The cave** keeps every hanging tip at least 5.2 m up, so your head stays clear even mid-jump.
 
 **Always passable.** Each generator carries a *safe lane*: a line through the track that
 never moves sideways faster than half your strafe speed. Columns and partial spike strips
 are never placed on it, and canyon steps only happen if the lane fits through both the old
 and the new corridor. Full-width hazards (gaps, spike rows) get clear rows before them and a
 clear landing zone after, both scaled to the speed (at 40 m/s a jump carries you ~29 m).
-`?auto` turns on an autopilot that follows the lane. Sixteen seeds each ran 33 km with it
-without dying (see Testing).
+`?auto` turns on an autopilot that follows the lane. See Testing.
 
 **Adding a style:** write a generator like the ones in `track.js` (a `name`, a `hue`, `walls: true`
 if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and hue cycles follow.
 
 ## Look
 
-- **Hue cycles.** Each time round the three styles, every colour in the world turns round the
+- **Hue cycles.** Each time round the five styles, every colour in the world turns round the
   colour wheel (`CYCLE_HUES` in `track.js`, one number per cycle; the first is the original
   look). Each style can also have its own `hue` on top. It's one shared shader uniform (`HUE` in
   `world.js`) that sand, neon, sky and ocean all use, and it glides over about two seconds. Crystals,
@@ -79,6 +91,13 @@ if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and 
   vertical faces get horizontal strata.
 - **Cyber ocean.** A shader plane following you: summed sine waves, a neon grid with pulses
   travelling along it, and the sun's glint.
+- **Obelisks and rock** (`loft` in `world.js`). Tapered obelisks and rough six-sided spikes, each
+  a solid plus a frame of neon bars, instanced.
+- **Depth on the cheap.** The canyon and gorge have a second layer of 24–42 m walls behind the
+  first, one big block per side every 8 m.
+- **The cliff** (`Cliff` in `world.js`) isn't part of the track rows: the track is planned 600 m
+  ahead but drawn 240 m ahead, so the cliff can stand in the right place from far off. In the
+  cave the sun goes out, the fog closes in and your lamp gets brighter.
 - **Synth sky.** A striped sun low on the horizon dead ahead, so walls and columns are
   silhouettes and the floor sparkles toward it. The sky also feeds the reflections (PMREM).
 - **Neon.** Edges are thin unlit boxes in one instanced mesh: cyan floor edges, orange lips at
@@ -87,7 +106,7 @@ if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and 
 - **Music.** A small WebAudio synthwave sequencer (A minor, F, C, G at 104 BPM). The drums and
   bass come in when you run, and the arp brightens each sector.
 
-The whole scene is about 14 draw calls.
+The whole scene is about 12–22 draw calls and 90–135k triangles (the cave is the heaviest).
 
 ## VR
 
@@ -128,6 +147,7 @@ repeat every 400 m, so the shift doesn't show.
 | `?play` | Skip the start card and start running |
 | `?idle` | With `?play`: wait at the start line |
 | `?seed=N` | A fixed track |
+| `?sector=N` | Start at sector N (the start card has a list too). These runs don't set a best |
 | `?auto` | Autopilot along the safe lane, firing boosts (`?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
 | `?fb=0.8` | Render VR at 80% resolution |
@@ -136,5 +156,6 @@ repeat every 400 m, so the shift doesn't show.
 
 `window.__canyon` has `sim(seconds)` (runs the game at 60 Hz without drawing),
 `restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
-`sim()` is a quick soak test of the generators: 16 seeds × 600 s reached 21 km each
-without dying, with boosts and without.
+`sim()` is a quick soak test of the generators: 24 seeds × 600 s, with boosts and
+without, all got through 21 km except one: a boost left it on the gorge's other ledge, where the
+autopilot doesn't dodge.

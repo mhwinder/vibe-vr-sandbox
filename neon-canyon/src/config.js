@@ -2,7 +2,7 @@
 // Bump BUILD on each change you want to test on the Quest.
 // Track generation numbers (speeds, gaps, densities) live at the top of track.js.
 
-export const BUILD = '2026-12-23 · v0.2';
+export const BUILD = '2026-12-23 · v0.3';
 
 export const PLAYER = {
   halfWidth: 0.42,    // collision box, metres
@@ -46,9 +46,11 @@ export const VR = {
 };
 
 export const VIEW = {
-  aheadRows: 60,      // rows of track built ahead (4 m each)
+  aheadRows: 60,      // rows of track drawn ahead (4 m each)
+  planRows: 150,      // rows built ahead, so a cave's cliff knows where to stand from far off
   behindRows: 3,
   fogNear: 45,
   fogFar: 230,
+  caveFogFar: 170,    // the cave is murkier
   rebase: 400,        // shift the world origin back every this many metres (keeps floats precise)
 };
