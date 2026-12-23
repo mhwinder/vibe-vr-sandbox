@@ -1,8 +1,8 @@
 // NEON CANYON: bootstrap, physics and the frame loop.
 import * as THREE from 'three';
-import { BUILD, PLAYER, VIBE, BOOST, VR, VIEW } from './config.js';
+import { BUILD, PLAYER, VIBE, BOOST, OCEAN, VR, VIEW } from './config.js';
 import { Track, ROW, STRAFE, GENS, SECTION_LEN, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
-import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, hueFog } from './world.js';
+import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, hueFog } from './world.js';
 import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
 import { Input } from './input.js';
 import { Synth } from './audio.js';
@@ -13,6 +13,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
 const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE OCEAN', vibe: 'OUT OF VIBE' };
+const _glow = new THREE.Color(0x0b7f96);
 const mod1 = v => ((v % 1) + 1) % 1;
 
 class Game {
@@ -95,6 +96,7 @@ class Game {
 
     // ?sector=N, or the start card's list
     this.startSector = Math.max(0, (parseInt(params.get('sector'), 10) || 1) - 1);
+    this.seaY = OCEAN.y;
     this.time = 0;
     this.last = performance.now();
     this.paused = false;
@@ -116,11 +118,16 @@ class Game {
 
   // The cave: the sky's light goes out and your lamp takes over. k: 0 outside, 1 deep inside.
   setDark(k) {
-    if (k === this.dark) return;
-    this.dark = k;
+    const f = this.view.cliff.flooded ? k : 0;   // 1 deep in the grotto
+    if (k === this.dark && f === this.flood) return;
+    this.dark = k; this.flood = f;
     const mix = (a, b) => a + (b - a) * k;
     this.sun.intensity = mix(1.7, 0.12);
-    this.hemi.intensity = mix(0.8, 0.9);
+    // in the grotto the sea rises and lights the rock from below
+    FLOOD.value = f;
+    this.seaY = OCEAN.y + (OCEAN.flooded - OCEAN.y) * f;
+    this.hemi.groundColor.setHex(0x08060e).lerp(_glow, f);
+    this.hemi.intensity = mix(0.8, 0.9) + 1.6 * f;
     this.fill.intensity = mix(0.7, 1.3);
     this.lamp.intensity = mix(45, 130);
     this.lamp.distance = mix(40, 60);
@@ -140,7 +147,6 @@ class Game {
     this.vibe = 100;
     this.charge = 0;        // boost crystals banked, up to BOOST.fill
     this.boostT = 0;        // seconds of boost left
-    this.tailT = 0;         // seconds since it ran out, while the shield still holds
     this.shield = false;    // smashing and gliding: the boost, plus a moment to come down safely
     this.sector = 0;
     this.setHue(hueOf(0) / 360);
@@ -202,7 +208,7 @@ class Game {
     const P = this.P, z = -(P.s - this.origin);
     if (kind === 'fall') {
       this.audio.splash();
-      this.fx.burst(140, P.x, -6, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 });
+      this.fx.burst(140, P.x, this.seaY, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 });
       this.flash.hit(0x00f0ff, 0.5);
       this.input.pulse(0.8, 200);
     } else if (kind === 'vibe') {
@@ -301,7 +307,7 @@ class Game {
     if (!this.shield) for (const row of rows) for (const hz of row.hazards) {
       if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die('spikes'); return; }
     }
-    if (P.y < PLAYER.deathY) this.die('fall');
+    if (P.y < this.seaY + PLAYER.deathDrop) this.die('fall');
   }
 
   // ── boost ───────────────────────────────────────────────────────────────────
@@ -324,9 +330,8 @@ class Game {
     if (!this.shield) return;
     const P = this.P;
     this.boostT = Math.max(0, this.boostT - dt);
-    this.tailT = this.boostT > 0 ? 0 : this.tailT + dt;
     // the shield holds until you're back at normal speed with a clear bit of floor in front
-    if (this.boostT <= 0 && P.grounded && P.speed <= speedAt(P.s) + 0.5 && this.clearAhead()) { this.shield = false; return; }
+    if (this.boostT <= 0 && P.grounded && P.speed <= speedAt(P.s) + 0.5 && this.clearAhead()) { this.shield = false; this.shockwave(); return; }
     if (this.time - (this.trailT || 0) > 0.03) {
       this.trailT = this.time;
       this.fx.burst(3, P.x + (Math.random() - 0.5) * 0.8, P.y + 0.3, -(P.s - this.origin) + 1, C.green, 2, { life: 0.5, grav: 0 });
@@ -334,18 +339,32 @@ class Game {
     this.guide();
   }
 
+  // Floor under you and for the next half second?
   clearAhead() {
     const P = this.P, far = P.s + HD + P.speed * 0.5;
-    // don't wait long for a clear spot among dense columns
-    const close = P.s + HD + P.speed * (this.tailT < 1.5 ? 0.3 : 0.15);
     for (let i = Math.floor((P.s - HD) / ROW); i <= Math.floor(far / ROW); i++) {
       const row = this.track.rows.get(i);
-      if (!row) continue;
-      if (!row.floor.some(f => P.x - HW > f[0] && P.x + HW < f[1])) return false;
-      if (row.hazards.some(h => h.s1 > P.s - HD && h.s0 < far && P.x + HW > h.x0 && P.x - HW < h.x1)) return false;
-      if (row.solids.some(b => b.column && b.s1 > P.s - HD && b.s0 < close && P.x + HW > b.x0 && P.x - HW < b.x1)) return false;
+      if (row && !row.floor.some(f => P.x - HW > f[0] && P.x + HW < f[1])) return false;
     }
     return true;
+  }
+
+  // The end of a boost: a shockwave clears the pillars and spikes from the next stretch, so you
+  // always get time to take the controls back.
+  shockwave() {
+    const P = this.P, last = Math.floor((P.s + P.speed * BOOST.clear) / ROW);
+    for (let i = Math.floor((P.s - HD) / ROW); i <= last; i++) {
+      const row = this.track.rows.get(i);
+      if (!row) continue;
+      for (const b of row.solids.filter(o => o.column)) {
+        this.track.smash(row, b);
+        this.fx.burst(25, (b.x0 + b.x1) / 2, 1.2, -((b.s0 + b.s1) / 2 - this.origin), C.magenta, 8, { life: 0.9, grav: 8 });
+      }
+      this.track.clearSpikes(row);
+    }
+    this.audio.bump(8);
+    this.flash.hit(C.green, 0.15);
+    this.input.pulse(0.5, 120);
   }
 
   // Walls can't be smashed, so while boosting you're steered round the ones that jut into your
@@ -545,7 +564,7 @@ class Game {
       this.dyingT += dt;
       P.speed *= Math.max(0, 1 - dt * 3);
       P.s += P.speed * dt;
-      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(-9, P.y + P.vy * dt); }
+      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(this.seaY - 3, P.y + P.vy * dt); }
       if (this.dyingT > 1.6) { this.state = 'over'; this.overT = 0; this.setOverMsg(true); }
     }
     if (this.state === 'over') this.overT += dt;
@@ -570,9 +589,9 @@ class Game {
     }
 
     this.sky.position.set(P.x, P.y, z);
-    this.ocean.position.set(Math.round(P.x / 4) * 4, -6, Math.round(z / 4) * 4);
+    this.ocean.position.set(Math.round(P.x / 4) * 4, this.seaY, Math.round(z / 4) * 4);
     this.ocean.material.uniforms.uTime.value = this.time;
-    this.skyMat.uniforms.uTime.value = this.time;
+    this.skyMat.uniforms.uTime.value = TIME.value = this.time;
     this.wind.update(dt, this.state === 'run' || this.state === 'dying' ? P.speed : 2, this.time, P.x, z);
     this.fx.update(dt);
     this.flash.update(dt);

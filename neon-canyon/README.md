@@ -10,9 +10,11 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 |---|---|---|
 | ![Causeway](docs/causeway.jpg) | ![Cliff](docs/cliff.jpg) | ![Cave](docs/cave.jpg) |
 
-| Obsidian Forest | Sunken Gorge | In VR |
+| Sunken Gorge | Obsidian Forest | Cyber Grotto |
 |---|---|---|
-| ![Forest](docs/forest.jpg) | ![Gorge](docs/gorge.jpg) | ![VR](docs/vr.jpg) |
+| ![Gorge](docs/gorge.jpg) | ![Forest](docs/forest.jpg) | ![Grotto](docs/grotto.jpg) |
+
+![In VR](docs/vr.jpg)
 
 | A later hue cycle | Boosting |
 |---|---|
@@ -40,7 +42,7 @@ then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
 - **Boost.** Three green crystals fill the gauge, then you fire it when you like: 4 seconds at
   1.5× speed, smashing through columns and spikes and gliding over gaps. You're steered round
   walls, and missed crystals don't count. The shield holds until you're back at normal speed
-  with clear floor in front.
+  with floor in front, then goes off as a shockwave that clears the next second of pillars and spikes.
 - Score is metres travelled plus crystals: 100 each, 250 for gold, and a multiplier (up to ×5)
   that climbs every 4 crystals and resets when you miss a cyan one.
 - About 13 crystals per km: 8 cyan, 3 green, 2–3 gold. Missing green or gold ones is free.
@@ -53,18 +55,24 @@ total distance. All the numbers are in `src/track.js`.
 
 | Sector | Style | What's in it |
 |---|---|---|
-| 1, 6, 11… | **Ashen Canyon** | Deep walled corridor that steps left and right, with wall faces jutting into your path (outlined in cyan). Columns, spike strips, gaps |
-| 2, 7, 12… | **Glass Causeway** | Narrow open strip over the ocean, no walls. It wanders in small steps and forks into a side strip of gold crystals and spikes. More gaps |
-| 3, 8, 13… | **Neon Cave** | A cliff rises over the horizon, blots out the sun and swallows you. Rock spikes up from the floor and down from the roof, spike strips, gaps |
-| 4, 9, 14… | **Obsidian Forest** | Wide floor with rails you can bump along, and dense black obelisks |
-| 5, 10, 15… | **Sunken Gorge** | A ledge along each wall with the sea between: see below |
+| 1, 7, 13… | **Ashen Canyon** | Deep walled corridor that steps left and right, with wall faces jutting into your path (outlined in cyan). Columns, spike strips, gaps |
+| 2, 8, 14… | **Glass Causeway** | Narrow open strip over the ocean, no walls. It wanders in small steps and forks into a side strip of gold crystals and spikes. More gaps |
+| 3, 9, 15… | **Neon Cave** | A cliff rises over the horizon, blots out the sun and swallows you. Rock spikes up from the floor and down from the roof, spike strips, gaps |
+| 4, 10, 16… | **Sunken Gorge** | A ledge along each wall with the sea between: see below |
+| 5, 11, 17… | **Obsidian Forest** | Wide floor with rails you can bump along, and dense black obelisks |
+| 6, 12, 18… | **Cyber Grotto** | A cave with the sea let in, on the left, the right, down the middle or both sides: see below |
 
 **The gorge** runs in stretches (`Gorge` in `track.js`). *Jump*: the sea is 5 m wide and you can
 jump across. *Wide*: it's 9.6 m, with platforms on piers down the middle. *Broken*: one ledge has
 fallen in (only ever straight after a stretch where you could cross). *Deck*: a bridge from wall
 to wall. The safe lane, and so the cyan crystals, keep to one ledge and change sides on decks.
 
-**The cave** keeps every hanging tip at least 5.2 m up, so your head stays clear even mid-jump.
+**The grotto** changes its shoreline every few seconds (`GROTTO` in `track.js` lists the layouts).
+You can always walk it: the next stretch starts only once the safe lane stands on rock that's in
+both. You can also jump the 5 m middle channel, or use the stepping stones across the open side.
+The sea stands higher in there, and throws rippling light on the rock (`FLOOD` in `world.js`).
+
+**The caves** keep every hanging tip at least 5.2 m up, so your head stays clear even mid-jump.
 
 **Always passable.** Each generator carries a *safe lane*: a line through the track that
 never moves sideways faster than half your strafe speed. Columns and partial spike strips
@@ -78,7 +86,7 @@ if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and 
 
 ## Look
 
-- **Hue cycles.** Each time round the five styles, every colour in the world turns round the
+- **Hue cycles.** Each time round the six styles, every colour in the world turns round the
   colour wheel (`CYCLE_HUES` in `track.js`, one number per cycle; the first is the original
   look). Each style can also have its own `hue` on top. It's one shared shader uniform (`HUE` in
   `world.js`) that sand, neon, sky and ocean all use, and it glides over about two seconds. Crystals,
@@ -106,7 +114,7 @@ if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and 
 - **Music.** A small WebAudio synthwave sequencer (A minor, F, C, G at 104 BPM). The drums and
   bass come in when you run, and the arp brightens each sector.
 
-The whole scene is about 12–22 draw calls and 90–135k triangles (the cave is the heaviest).
+The whole scene is about 12–22 draw calls and 90–140k triangles (the caves are the heaviest).
 
 ## VR
 
@@ -156,6 +164,6 @@ repeat every 400 m, so the shift doesn't show.
 
 `window.__canyon` has `sim(seconds)` (runs the game at 60 Hz without drawing),
 `restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
-`sim()` is a quick soak test of the generators: 24 seeds × 600 s, with boosts and
-without, all got through 21 km except one: a boost left it on the gorge's other ledge, where the
+`sim()` is a quick soak test of the generators: 24 seeds × 600 s all got through 21 km
+without boosts. With them, 20 did: a boost can leave you on the gorge's other ledge, where the
 autopilot doesn't dodge.

@@ -51,7 +51,9 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
 - [ ] **[You]** Neon Canyon v0.3, the new zones (jump straight to one with "start at" on the card):
       - Neon Cave (3): does the cliff feel oppressive? Is there ever rock too close to your head?
         Is it too dark? It's the heaviest zone to draw: does it hold 72 fps?
-      - Sunken Gorge (5): is jumping between the ledges fun and readable? Can you tell in time
+      - Cyber Grotto (6): can you read the shoreline ahead in time? Do the cyan crystals stand out
+        against the blue light? Frame rate (as heavy as the cave).
+      - Sunken Gorge (4): is jumping between the ledges fun and readable? Can you tell in time
         which side is about to run out?
       - Ashen Canyon: deep enough now? (`highWall` heights in track.js.) Obelisks: right shape?
 - [ ] **[You]** Neon Canyon v0.2 (numbers in `neon-canyon/src/config.js`, `VIBE` and `BOOST`):
@@ -59,7 +61,7 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       - Boost: is 1.5× speed (up to 216 km/h) comfortable in the headset? Does being steered round
         the walls feel OK? Does the grip ever fire it by accident?
       - The hue cycles (`CYCLE_HUES` in track.js): any colours to swap out? The first change is at
-        5 km. Can you always tell crystals from the scenery?
+        6 km. Can you always tell crystals from the scenery?
       - The dashboard: readable, and in the right place?
 - [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
       `neon-canyon/src/track.js`):
@@ -132,6 +134,16 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
+- [ ] **[Both]** Neon Canyon: variations on the zones (the owner's ideas, not built):
+      - **Haze:** static haze that cuts how far you can see, for more difficulty.
+      - **Other surroundings** off the track instead of the sea: a distant drop to jagged spikes,
+        a cyber forest, or beneath the cyber ocean.
+      - How to work them in (Claude's suggestion, to be agreed): keep zone, surroundings and
+        weather as three separate choices. The first trip round the zones is always the plain one;
+        after that each sector also draws surroundings and maybe haze, and the banner says so
+        ("GLASS CAUSEWAY · HAZE"). Surroundings only show in the open zones (causeway, forest,
+        gorge). Haze would get likelier with distance, and never cut the view below about 3
+        seconds ahead at your speed.
 - [ ] **[Claude]** Neon Canyon ideas: more track styles (pitched: Skyline rooftops, Pulse Grid,
       Crusher Works, Storm Reef),
       a sector choice between areas, such as a fork to the cave or the causeway (the owner's

@@ -12,6 +12,9 @@ export const FOG_HEX = 0x1d0f24;
 // One shared number (in turns, 0 to 1) that turns every colour of the world round the colour
 // wheel: sand, neon, sky, ocean and fog. Crystals, spikes and the ship keep their own colours.
 export const HUE = { value: 0 };
+// How deep in the grotto you are, 0 to 1: brightens the sea and throws its light on the rock.
+export const FLOOD = { value: 0 };
+export const TIME = { value: 0 };
 const HUE_GLSL = /* glsl */`
   uniform float uHue;
   vec3 hueShift(vec3 c) {
@@ -79,7 +82,7 @@ export function makeSandMaterial(renderer) {
   // (planar per face), and band the vertical faces into windswept strata.
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTexScale = { value: TEX_SCALE };
-    sh.uniforms.uHue = HUE;
+    sh.uniforms.uHue = HUE; sh.uniforms.uFlood = FLOOD; sh.uniforms.uTime = TIME;
     sh.vertexShader = 'uniform float uTexScale;\nvarying vec3 vTpW;\nvarying vec3 vTpN;\n' +
       sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       vec4 tpP = vec4(position, 1.0);
@@ -97,8 +100,20 @@ export function makeSandMaterial(renderer) {
       #ifdef USE_ROUGHNESSMAP
         vRoughnessMapUv = tpUv;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\n' + HUE_GLSL +
-      sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n      gl_FragColor.rgb = hueShift(gl_FragColor.rgb);').replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\nuniform float uFlood;\nuniform float uTime;\n' + HUE_GLSL +
+      sh.fragmentShader.replace('#include <opaque_fragment>', `
+      if (uFlood > 0.0) {
+        // water light: a net of bright ripples (it repeats every 400 m, like everything else)
+        vec2 q = vec2(vTpW.x * 0.55 + vTpW.y * 0.6, vTpW.z * 0.62832);
+        q += vec2(sin(q.y * 1.5 + uTime * 0.9), sin(q.x * 1.7 - uTime * 0.7)) * 0.7;
+        float net = 1.0 - abs(sin(q.x + uTime * 0.4) * 0.5 + sin(q.y - uTime * 0.5) * 0.5);
+        float lit = pow(net, 9.0) * 0.5 + 0.06;
+        // on walls and roof, not the floor; fading as it climbs
+        lit *= (0.12 + 0.88 * step(vTpW.y, 30.0) * smoothstep(-0.1, 0.4, vTpW.y)) * (1.0 - 0.5 * smoothstep(0.0, 14.0, vTpW.y));
+        outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood;
+      }
+      #include <opaque_fragment>
+      gl_FragColor.rgb = hueShift(gl_FragColor.rgb);`).replace('#include <color_fragment>', `#include <color_fragment>
       float tpVert = 1.0 - abs(vTpN.y);
       float tpStrata = 0.72 + 0.28 * sin(vTpW.y * 2.7 + sin(vTpW.x * 0.45 + vTpW.z * 0.31416) * 1.6) + 0.12 * sin(vTpW.y * 9.0);
       diffuseColor.rgb *= mix(1.0, tpStrata, tpVert);`);
@@ -152,7 +167,7 @@ const K = (Math.PI * 2 / 400).toFixed(8);
 export function makeOceanMaterial() {
   return new THREE.ShaderMaterial({
     // (merge copies its values, so the shared hue goes in after it)
-    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE },
+    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD },
     fog: true,
     vertexShader: /* glsl */`
       uniform float uTime;
@@ -173,7 +188,7 @@ export function makeOceanMaterial() {
         #include <fog_vertex>
       }`,
     fragmentShader: HUE_GLSL + /* glsl */`
-      uniform float uTime; uniform vec3 uSun;
+      uniform float uTime; uniform float uFlood; uniform vec3 uSun;
       varying vec3 vW; varying float vH; varying vec3 vN;
       #include <fog_pars_fragment>
       const float K = ${K};
@@ -189,7 +204,8 @@ export function makeOceanMaterial() {
         line *= exp(-length(cameraPosition.xz - vW.xz) * 0.012);
         float pulse = 0.5 + 0.5 * sin(vW.z * K * 20.0 + uTime * 3.0);
         vec3 lc = mix(vec3(0.0, 0.85, 1.0), vec3(1.0, 0.15, 0.8), pulse);
-        col += lc * line * (0.55 + 0.6 * smoothstep(0.0, 1.0, vH));
+        col += lc * line * (0.55 + 0.6 * smoothstep(0.0, 1.0, vH)) * (1.0 + uFlood);
+        col += vec3(0.0, 0.2, 0.28) * uFlood * (0.6 + 0.6 * smoothstep(-1.0, 1.0, vH));
         vec3 R = reflect(-V, N);
         col += vec3(1.0, 0.45, 0.35) * pow(max(dot(R, uSun), 0.0), 60.0) * 1.4;
         col += vec3(0.3, 0.08, 0.35) * fres * 0.6;
@@ -343,6 +359,7 @@ export class Cliff {
     const cave = track.caves.find(c => c.s1 + 320 > s);
     const [ahead, behind] = this.plugs;
     ahead.visible = behind.visible = this.group.visible = false;
+    this.flooded = !!cave?.flooded;
     if (!cave) return 0;
     const smooth = THREE.MathUtils.smoothstep;
     // the way in, until you're well inside; then the way out

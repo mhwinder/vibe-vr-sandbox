@@ -238,6 +238,49 @@ const Pillars = {
   },
 };
 
+const CAVE_CLEAR = 5.2;
+
+// The rock round a cave: walls, roof and hanging spikes. Returns the roof's height.
+function caveShell(T, row, eL, eR, prevL, prevR, stepped, seaL = false, seaR = false) {
+  const st = T.st, H = 11 + 1.6 * Math.sin(row.i * 0.21 + st.phase);   // the roof, 9.4 to 12.6 m up
+  for (const side of [-1, 1]) {
+    const sea = side < 0 ? seaL : seaR;   // water at the foot of this wall
+    const edge = side < 0 ? eL : eR, prevEdge = side < 0 ? prevL : prevR;
+    const span = (a, b) => (side < 0 ? [edge - b, edge - a] : [edge + a, edge + b]);
+    const juts = side < 0 ? edge - prevEdge : prevEdge - edge;
+    const jut = stepped && juts > 0.5;
+    // What you bump into is a plain box at the edge. What you see is a kerb there, a wall set
+    // back behind it, and rock spikes filling the space between.
+    const [bx0, bx1] = span(0, 8);
+    row.solids.push({ x0: bx0, x1: bx1, y0: FLOOR_Y0, y1: 7, s0: row.s0, s1: row.s1 });
+    T.sand(row, bx0, bx1, FLOOR_Y0, sea ? -7 : 0.3, row.s0, row.s1, grayHex(T.r(0.08, 0.13)), false);
+    T.sand(row, ...span(jut ? 0 : 1, 8), sea ? -7 : 0.3, H + 5, row.s0, row.s1, grayHex(T.r(0.1, 0.16)), false);
+    for (let k = 0; k < 2; k++) {
+      const w = T.r(3, 4.6), s = row.s0 + 1 + k * 2 + T.r(-0.6, 0.6);
+      T.cone(row, edge + side * (w * 0.5 + 0.05), s, sea ? -8 : -0.5, T.r(5, 12) + (sea ? 6 : 0), w, T.chance(0.18) ? C.purple : null);
+      const v = T.r(3, 5.5);
+      T.cone(row, edge + side * T.r(-2.4, 0.5), s, H + 1.5, -T.r(3.5, H + 1.5 - CAVE_CLEAR), v, T.chance(0.15) ? C.magenta : null);
+    }
+    if (jut) {
+      T.neon(row, edge - 0.05, edge + 0.05, 0, 5.6, row.s0 - 0.05, row.s0 + 0.05, C.cyan);
+      T.lineX(row, Math.min(edge, prevEdge), Math.max(edge, prevEdge), row.s0, C.cyan, 0.04);
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    const x0 = eL + st.w * k / 3, x1 = eL + st.w * (k + 1) / 3;
+    T.sand(row, x0 - 0.01, x1 + 0.01, H + T.r(-0.5, 0.8), H + 5, row.s0, row.s1, grayHex(T.r(0.07, 0.13)), false);
+  }
+  // a lumpy roof
+  for (let k = 0; k < 3; k++) T.cone(row, T.r(eL, eR), T.r(row.s0, row.s1), H + 1.2, -T.r(2, 4), T.r(4, 6.5), null);
+  // Stalactites. Their tips stay CAVE_CLEAR up, well above a standing player's head mid-jump.
+  const n = T.ri(1, 3);
+  for (let k = 0; k < n; k++) {
+    const len = T.r(1.5, H - CAVE_CLEAR);
+    T.cone(row, T.r(eL + 0.3, eR - 0.3), T.r(row.s0 + 0.5, row.s1 - 0.5), H + 1, -(len + 1), T.r(0.9, 2.2), T.chance(0.6) ? C.purple : C.cyanDim);
+  }
+  return H;
+}
+
 const Cave = {
   name: 'NEON CAVE',
   hue: 0,
@@ -267,42 +310,7 @@ const Cave = {
     const [cl0, cl1] = T.laneStep(eL + 1.6, eR - 1.6, spd);
     if (ev !== 'gap') T.floor(row, eL, eR);
 
-    const H = 11 + 1.6 * Math.sin(row.i * 0.21 + st.phase);   // the roof, 9.4 to 12.6 m up
-    for (const side of [-1, 1]) {
-      const edge = side < 0 ? eL : eR, prevEdge = side < 0 ? prevL : prevR;
-      const span = (a, b) => (side < 0 ? [edge - b, edge - a] : [edge + a, edge + b]);
-      const juts = side < 0 ? edge - prevEdge : prevEdge - edge;
-      const jut = stepped && juts > 0.5;
-      // What you bump into is a plain box at the edge. What you see is a kerb there, a wall set
-      // back behind it, and rock spikes filling the space between.
-      const [bx0, bx1] = span(0, 8);
-      row.solids.push({ x0: bx0, x1: bx1, y0: FLOOR_Y0, y1: 7, s0: row.s0, s1: row.s1 });
-      T.sand(row, bx0, bx1, FLOOR_Y0, 0.3, row.s0, row.s1, grayHex(T.r(0.08, 0.13)), false);
-      T.sand(row, ...span(jut ? 0 : 1, 8), 0.3, H + 5, row.s0, row.s1, grayHex(T.r(0.1, 0.16)), false);
-      for (let k = 0; k < 2; k++) {
-        const w = T.r(3, 4.6), s = row.s0 + 1 + k * 2 + T.r(-0.6, 0.6);
-        T.cone(row, edge + side * (w * 0.5 + 0.05), s, -0.5, T.r(5, 12), w, T.chance(0.18) ? C.purple : null);
-        const v = T.r(3, 5.5);
-        T.cone(row, edge + side * T.r(-2.4, 0.5), s, H + 1.5, -T.r(3.5, H + 1.5 - CAVE_CLEAR), v, T.chance(0.15) ? C.magenta : null);
-      }
-      if (jut) {
-        T.neon(row, edge - 0.05, edge + 0.05, 0, 5.6, row.s0 - 0.05, row.s0 + 0.05, C.cyan);
-        T.lineX(row, Math.min(edge, prevEdge), Math.max(edge, prevEdge), row.s0, C.cyan, 0.04);
-      }
-    }
-    for (let k = 0; k < 3; k++) {
-      const x0 = eL + st.w * k / 3, x1 = eL + st.w * (k + 1) / 3;
-      T.sand(row, x0 - 0.01, x1 + 0.01, H + T.r(-0.5, 0.8), H + 5, row.s0, row.s1, grayHex(T.r(0.07, 0.13)), false);
-    }
-    // a lumpy roof
-    for (let k = 0; k < 3; k++) T.cone(row, T.r(eL, eR), T.r(row.s0, row.s1), H + 1.2, -T.r(2, 4), T.r(4, 6.5), null);
-    // Stalactites. Their tips stay CAVE_CLEAR up, well above a standing player's head mid-jump.
-    const n = T.ri(1, 3);
-    for (let k = 0; k < n; k++) {
-      const len = T.r(1.5, H - CAVE_CLEAR);
-      T.cone(row, T.r(eL + 0.3, eR - 0.3), T.r(row.s0 + 0.5, row.s1 - 0.5), H + 1, -(len + 1), T.r(0.9, 2.2), T.chance(0.6) ? C.purple : C.cyanDim);
-    }
-
+    const H = caveShell(T, row, eL, eR, prevL, prevR, stepped);
     T.hazards(row, ev, eL, eR, cl0, cl1, d, stepped, {
       gapP: 0.025 + 0.03 * d, spikeEvP: 0.04 + 0.05 * d,
       colP: 0.4 + 0.45 * d, colMax: 1.5 + 2.5 * d, sizeMin: 1.4, sizeMax: 2.4, hMin: 2.6, hMax: 5.5,
@@ -311,7 +319,6 @@ const Cave = {
     });
   },
 };
-const CAVE_CLEAR = 5.2;
 
 // A flooded gorge: a ledge along the foot of each high wall, with the sea between. It runs in
 // stretches, and the safe lane keeps to one ledge, crossing only on a deck:
@@ -351,7 +358,8 @@ const Gorge = {
     }
     g.n++;
     let [lo, hi] = range(g.mode === 'deck' ? 'jump' : g.mode);
-    if (g.next && g.next !== 'deck') [lo, hi] = range(g.next);
+    // (from anywhere else the lane already fits a `jump`, and mustn't leave its thin ledge early)
+    if (g.mode === 'jump' && g.next && g.next !== 'deck') [lo, hi] = range(g.next);
     if (g.mode === 'jump' && g.next === 'deck') hi = lo + 0.5;
     const [cl0, cl1] = T.laneToward(cx + (g.side > 0 ? lo : -hi), cx + (g.side > 0 ? hi : -lo), spd, g.mode === 'deck' ? 0.65 : 0.5);
 
@@ -404,8 +412,89 @@ const Gorge = {
   },
 };
 
-// The order they come in. The causeway's open sea is where you see the cave's cliff coming.
-export const GENS = [Canyon, Causeway, Cave, Pillars, Gorge];
+// A cave with the sea let in. The floor is a shore that keeps changing sides: water on the left,
+// the right, down the middle, or both sides of a spit. x is from the middle; +-SHORE is the wall.
+// The safe lane only ever walks: the next stretch starts once the lane stands on rock that's in
+// both. Other ways over are jumps (the middle channel is 5 m, the stepping stones 3 m off).
+const SHORE = 9;
+const GROTTO = {
+  full: [[-SHORE, SHORE]],
+  left: [[-1.6, SHORE]],
+  right: [[-SHORE, 1.6]],
+  middle: [[-SHORE, -2.5], [2.5, SHORE]],
+  spit: [[-3.6, 3.6]],
+};
+const Grotto = {
+  name: 'CYBER GROTTO',
+  hue: 0,
+  walls: true,
+  cave: true,
+  flooded: true,   // the sea stands higher in here, and lights the rock
+  row(T, row, d, spd) {
+    const st = T.st, rs = st.rowInSec, left = SECTION_ROWS - rs;
+    const secs = t => Math.ceil(spd * t / ROW);
+    st.w = SHORE * 2;
+    const cx = st.cx, eL = cx - SHORE, eR = cx + SHORE;
+    st.eL = eL; st.eR = eR;
+    if (rs === 0) st.grotto = { mode: 'full', n: 0, min: 10, next: null, stone: 0 };
+    const g = st.grotto, ev = T.eventTick();
+    const off = () => st.lane - cx;
+    const under = m => GROTTO[m].find(f => off() >= f[0] && off() <= f[1]) || GROTTO[m][0];
+    // the part of the lane's own piece of floor that carries on into stretch m, less a margin
+    const shared = m => {
+      const f = under(g.mode);
+      return GROTTO[m].map(n => [Math.max(f[0], n[0]) + 1.1, Math.min(f[1], n[1]) - 1.1])
+        .reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+    };
+
+    const ending = left <= 26;    // finish on a full floor
+    if (ending) g.next = g.mode === 'full' ? null : 'full';
+    else if (!g.next && g.n >= g.min) {
+      const can = Object.keys(GROTTO).filter(m => m !== g.mode && m !== 'full' && shared(m)[1] - shared(m)[0] > 0.5);
+      g.next = can[T.ri(0, can.length - 1)];
+    }
+    if (g.next && !ev && !st.ev) {
+      const [a, b] = shared(g.next);
+      if (off() >= a - 0.01 && off() <= b + 0.01) { g.mode = g.next; g.next = null; g.n = 0; g.stone = 0; g.min = secs(T.r(2, 3.2)); }
+    }
+    g.n++;
+    const f = under(g.mode);
+    const [lo, hi] = g.next ? shared(g.next) : [Math.max(f[0] + 1.1, 1.6 - SHORE), Math.min(f[1] - 1.1, SHORE - 1.6)];
+    const [cl0, cl1] = T.laneToward(cx + lo, cx + hi, spd, 0.5);
+
+    const strips = GROTTO[g.mode].map(p => [cx + p[0], cx + p[1]]);
+    const seaL = g.mode === 'left' || g.mode === 'spit', seaR = g.mode === 'right' || g.mode === 'spit';
+    if (ev !== 'gap') {
+      for (const [a, b] of strips) T.floor(row, a, b);
+      // stepping stones across the open water
+      if (g.mode === 'left' || g.mode === 'right') {
+        const gap = secs(0.45), k = g.stone++ % (gap + secs(0.45)), x = cx + (seaL ? -1 : 1) * 5.9;
+        if (k >= gap) {
+          T.floor(row, x - 1.3, x + 1.3);
+          if (k === gap + 1 && T.chance(0.12)) T.crystal(row, x, 0.9, row.s0 + 2, 'gold');
+        }
+      }
+    }
+    const H = caveShell(T, row, eL, eR, eL, eR, false, seaL, seaR);
+    // rocks standing in the water, always lower than the floor
+    if (g.mode !== 'full' && T.chance(0.4)) {
+      const x = g.mode === 'middle' ? 0 : (seaL && (!seaR || T.chance(0.5)) ? -1 : 1) * T.r(5, 8);
+      if (g.mode === 'middle' || g.mode === 'spit') T.cone(row, cx + x + T.r(-0.8, 0.8), row.s0 + T.r(0.5, 3.5), -7, T.r(4, 6.5), T.r(1.4, 2.6), T.chance(0.5) ? C.cyan : null);
+    }
+
+    const noEv = ending || g.next;
+    T.hazards(row, ev, eL, eR, cl0, cl1, d, false, {
+      strips,
+      gapP: noEv ? 0 : 0.03 + 0.03 * d, spikeEvP: noEv ? 0 : 0.03 + 0.04 * d,
+      colP: 0.3 + 0.4 * d, colMax: 1.3 + 1.7 * d, sizeMin: 1.3, sizeMax: 2.1, hMin: 2.6, hMax: 5.5,
+      spikeP: 0.2 + 0.12 * d,
+      col: (x, s, size, h) => T.stalagmite(row, x, s, size, h, H),
+    });
+  },
+};
+
+// The order they come in. The two caves follow open zones, where you can see the cliff coming.
+export const GENS = [Canyon, Causeway, Cave, Gorge, Pillars, Grotto];
 
 export function sectorOf(dist) {
   const idx = Math.floor(Math.max(0, dist) / SECTION_LEN);
@@ -435,7 +524,7 @@ export class Track {
       cool: 20, stepT: 8, ev: null, fork: null,   // cool 20: a calm warm-up at the very start
       sec: -1, gen: null, rowInSec: 0,
       phase: this.rng() * 100, prevFloor: [],
-      gorge: null,
+      gorge: null, grotto: null,
       nextCrystal: 8, crystalN: 0,
     };
   }
@@ -460,7 +549,7 @@ export class Track {
       st.rowInSec = 0;
       st.cool = Math.max(st.cool, 5);
       st.fork = null;
-      if (st.gen.cave) this.caves.push({ s0: dist, s1: dist + SECTION_LEN, x0: st.cx, x1: null });
+      if (st.gen.cave) this.caves.push({ s0: dist, s1: dist + SECTION_LEN, x0: st.cx, x1: null, flooded: !!st.gen.flooded });
     }
     const row = {
       i, s0: dist, s1: dist + ROW,
@@ -668,6 +757,13 @@ export class Track {
     row.hazards.push({ x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 });
     this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
     row.neon[row.neon.length - 1].keep = true;   // danger red, whatever the world's hue
+  }
+
+  clearSpikes(row) {
+    if (!row.hazards.length) return;
+    row.hazards = []; row.spikes = [];
+    row.neon = row.neon.filter(o => !o.keep);   // their red line
+    this.version++;
   }
 
   // kind: 'cyan' (missing one costs vibe), 'gold' (bonus) or 'boost' (fills the boost gauge)

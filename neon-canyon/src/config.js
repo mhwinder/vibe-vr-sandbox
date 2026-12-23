@@ -15,7 +15,7 @@ export const PLAYER = {
   jumpBuffer: 0.15,   // seconds a jump press is remembered before landing
   bumpSlow: 0.9,      // speed multiplier on a hard side bump
   recover: 5,         // m/s^2 to get back up to speed after a bump
-  deathY: -5.2,       // fell this far: you're in the cyber ocean
+  deathDrop: 0.8,     // this far above the cyber ocean's mean level, you're in it
 };
 
 // The vibe gauge (0 to 100). Letting a cyan crystal go by costs vibe, and at 0 the run is over.
@@ -33,6 +33,7 @@ export const BOOST = {
   fill: 3,            // boost crystals to fill the gauge
   time: 4,            // seconds
   speed: 1.5,         // times the normal speed
+  clear: 1.1,         // seconds of track its closing shockwave clears of pillars and spikes
   up: 60, down: 25,   // m/s^2 into and out of it
 };
 
@@ -44,6 +45,8 @@ export const VR = {
   leanFull: 0.25,     // metres of lean for full strafe
   punchRadius: 0.4,   // grab crystals with your hands within this distance
 };
+
+export const OCEAN = { y: -6, flooded: -2.3 };   // its level, outside and in the grotto
 
 export const VIEW = {
   aheadRows: 60,      // rows of track drawn ahead (4 m each)
