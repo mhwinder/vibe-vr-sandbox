@@ -16,6 +16,14 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 
 ![In VR](docs/vr.jpg)
 
+| Spike Drop | Cyber Forest | Undersea |
+|---|---|---|
+| ![Spike drop](docs/spikes.jpg) | ![Cyber forest](docs/trees.jpg) | ![Undersea](docs/reef.jpg) |
+
+| Lightning storm | Haze |
+|---|---|
+| ![Storm](docs/storm.jpg) | ![Haze](docs/haze.jpg) |
+
 | A later hue cycle | Boosting |
 |---|---|
 | ![Hues](docs/hues.jpg) | ![Boost](docs/boost.jpg) |
@@ -35,7 +43,7 @@ then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
   sliding along a wall you're already touching costs nothing.
 - Hitting a face head on ends the run. A face you clip by less than 38 cm only nudges you
   aside, and a ledge you clip by less than 45 cm pops you up onto it.
-- Spikes end the run, and so does falling into the cyber ocean.
+- Spikes and lightning fires end the run, and so does falling off the track.
 - **Vibe.** A gauge that starts full. Every cyan crystal you let go by costs 20%, every crystal
   you collect gives some back (cyan and green 10%, gold 25%), and at zero you're out. The music
   goes muffled as it runs down. Cyan crystals are always on the safe lane.
@@ -84,6 +92,36 @@ clear landing zone after, both scaled to the speed (at 40 m/s a jump carries you
 **Adding a style:** write a generator like the ones in `track.js` (a `name`, a `hue`, `walls: true`
 if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and hue cycles follow.
 
+## Surroundings and weather
+
+Three separate layers: the **zone** you're on, the **surroundings** off the track, and the
+**weather**. The first trip round the six zones is plain: open sea, clear sky. After that they're
+drawn from shuffled bags (`src/vary.js`), so everything turns up, and the banner names them:
+"GLASS CAUSEWAY · CYBER FOREST · STORM".
+
+| Surroundings | What's down there |
+|---|---|
+| Open sea | The cyber ocean, 6 m down |
+| **Spike Drop** | A 58 m drop to jagged rock spikes in a red glow, a few of them reaching up past you. Embers |
+| **Cyber Forest** | Neon-edged conifers in a green mist, the tallest above the track. Fireflies |
+| **Undersea** | You're on the sea bed: coral, swaying weed, fish and jellyfish, with the ocean's surface overhead |
+
+They're drawn per region, the run of zones between two caves: canyon and causeway share one, gorge
+and forest the next. The swap happens while you're in the cave, so you never see it. They only change
+the look: gaps are the same width whatever is below.
+
+- **Haze** (`SKY.hazeSecs`) cuts the view to about 3 seconds at your speed, never under 80 m.
+- **Storm.** Every second or two a bolt hits the track. First a ring closes in on the spot under a
+  flickering thread of light, for 0.75 s; then it strikes, a bit over 2 seconds ahead of you, and
+  leaves a strip of neon fire. The fire uses the spikes' hit box, so you jump it the same way, and
+  boosts smash it. Spikes come over the horizon 6 or more seconds ahead, so this is the quick test.
+  Half the bolts aim at you. `Track.strikeSpot` turns down any spot you couldn't get past: a fire
+  on the safe lane needs clear floor for the run-up and the landing. Flashes light the
+  sky at most three times a second.
+
+**Adding surroundings:** a name in `SURROUNDINGS` (`vary.js`), an entry in `KINDS` and a method of
+the same name in `surroundings.js` that fills one 10 m cell with `put()`.
+
 ## Look
 
 - **Hue cycles.** Each time round the six styles, every colour in the world turns round the
@@ -114,7 +152,8 @@ if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and 
 - **Music.** A small WebAudio synthwave sequencer (A minor, F, C, G at 104 BPM). The drums and
   bass come in when you run, and the arp brightens each sector.
 
-The whole scene is about 12–22 draw calls and 90–140k triangles (the caves are the heaviest).
+The whole scene is about 12–28 draw calls and 40–140k triangles per eye (the caves, undersea and
+the cyber forest are the heaviest).
 
 ## VR
 
@@ -136,6 +175,10 @@ about.html        the intro page for the hub
 src/config.js     BUILD stamp and feel-tuning numbers (player box, forgiveness, vibe, boost, VR options)
 src/track.js      the generators, safe lane, events, and the speed / difficulty curves
 src/world.js      glitter sand, sky, ocean, and the instanced track view
+src/vary.js       which surroundings and weather come when
+src/surroundings.js  the spike drop, cyber forest and undersea
+src/storm.js      lightning bolts, their warnings, and the fires
+src/sprites.js    glowing particles that move on the GPU (fire, embers, fireflies, bubbles)
 src/fx.js         particles, wind streaks, flash, VR text panels, the ship, hand rings
 src/input.js      XR controllers, keyboard, gamepad, touch
 src/audio.js      sequencer, wind and sound effects
@@ -156,6 +199,8 @@ repeat every 400 m, so the shift doesn't show.
 | `?idle` | With `?play`: wait at the start line |
 | `?seed=N` | A fixed track |
 | `?sector=N` | Start at sector N (the start card has a list too). These runs don't set a best |
+| `?around=X` | Hold one set of surroundings: `sea`, `spikes`, `forest` or `reef`. Also on the start card; sets no best |
+| `?weather=X` | Hold one kind of weather: `clear`, `haze` or `storm`. Same |
 | `?auto` | Autopilot along the safe lane, firing boosts (`?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
 | `?fb=0.8` | Render VR at 80% resolution |
@@ -166,4 +211,5 @@ repeat every 400 m, so the shift doesn't show.
 `restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
 `sim()` is a quick soak test of the generators: 24 seeds × 600 s all got through 21 km
 without boosts. With them, 20 did: a boost can leave you on the gorge's other ledge, where the
-autopilot doesn't dodge.
+autopilot doesn't dodge. In 200 non-stop storm runs of 45 s, 7 ended in a fire: each had open floor
+beside it, and the autopilot clipped the edge.

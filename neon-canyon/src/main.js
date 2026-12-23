@@ -1,8 +1,11 @@
 // NEON CANYON: bootstrap, physics and the frame loop.
 import * as THREE from 'three';
-import { BUILD, PLAYER, VIBE, BOOST, OCEAN, VR, VIEW } from './config.js';
+import { BUILD, PLAYER, VIBE, BOOST, OCEAN, SKY, VR, VIEW } from './config.js';
 import { Track, ROW, STRAFE, GENS, SECTION_LEN, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
-import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, hueFog } from './world.js';
+import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, AIR, hueFog } from './world.js';
+import { Variety, SURROUNDINGS, WEATHER } from './vary.js';
+import { SEA_ABOVE } from './surroundings.js';
+import { StormView } from './storm.js';
 import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
 import { Input } from './input.js';
 import { Synth } from './audio.js';
@@ -12,8 +15,9 @@ const HW = PLAYER.halfWidth, PH = PLAYER.height, HD = PLAYER.halfDepth;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
-const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fall: 'LOST TO THE OCEAN', vibe: 'OUT OF VIBE' };
+const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fire: 'BURNED', vibe: 'OUT OF VIBE' };
 const _glow = new THREE.Color(0x0b7f96);
+const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 const mod1 = v => ((v % 1) + 1) % 1;
 
 class Game {
@@ -39,7 +43,7 @@ class Game {
     this.rig.add(this.camera);
 
     // sky, plus a blurred copy of it for reflections on the glitter sand
-    const skyMat = makeSkyMaterial(FOG_HEX);
+    const skyMat = makeSkyMaterial(FOG_HEX, true);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), skyMat);
     this.sky.renderOrder = -10; this.sky.frustumCulled = false;
     scene.add(this.sky);
@@ -64,12 +68,13 @@ class Game {
     this.lamp.position.set(0, 3.5, -5);
     this.rig.add(this.lamp);
 
-    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(800, 800, 200, 200).rotateX(-Math.PI / 2), makeOceanMaterial());
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(800, 480, 200, 120).rotateX(-Math.PI / 2), makeOceanMaterial());
     this.ocean.frustumCulled = false;
     scene.add(this.ocean);
     this.skyMat = skyMat;
 
     this.view = new TrackView(scene, r);
+    this.storm = new StormView(scene);
     this.fx = new Particles(scene);
     this.wind = new Wind(scene);
     this.flash = new Flash(this.camera);
@@ -97,6 +102,7 @@ class Game {
     // ?sector=N, or the start card's list
     this.startSector = Math.max(0, (parseInt(params.get('sector'), 10) || 1) - 1);
     this.seaY = OCEAN.y;
+    this.force = { surroundings: SURROUNDINGS[params.get('around')] ? params.get('around') : '', weather: WEATHER[params.get('weather')] ? params.get('weather') : '' };
     this.time = 0;
     this.last = performance.now();
     this.paused = false;
@@ -116,24 +122,104 @@ class Game {
 
   get xr() { return this.renderer.xr.isPresenting; }
 
-  // The cave: the sky's light goes out and your lamp takes over. k: 0 outside, 1 deep inside.
-  setDark(k) {
+  // ── the air: caves, undersea, haze and storms ────────────────────────────────
+
+  // Straight to how it should be here, with no easing (a new run, or a jump in the tests).
+  settleAir() {
+    const s = this.P.s;
+    this.under = this.vary.at(s).air === 'reef' ? 1 : 0;
+    this.haze = this.vary.weather(sectorOf(s).idx) === 'haze' ? 1 : 0;
+    this.cloud = this.vary.weather(sectorOf(s).idx) === 'storm' ? 1 : 0;
+    this.flashT = 0;
+  }
+
+  // k: how deep in a cave you are, 0 to 1. The sky's light goes out and your lamp takes over.
+  setAir(dt, k) {
+    const s = this.P.s, sec = sectorOf(s).idx;
+    this.under = toward(this.under, this.vary.at(s).air === 'reef' ? 1 : 0, dt / 2.5);
+    this.haze = toward(this.haze, this.vary.weather(sec) === 'haze' ? 1 : 0, dt / 3);
+    this.cloud = toward(this.cloud, this.vary.weather(sec) === 'storm' ? 1 : 0, dt / 3);
+    this.flashT = Math.max(0, this.flashT - dt * 3.5);
+    const u = this.under, h = this.haze, out = 1 - k;
     const f = this.view.cliff.flooded ? k : 0;   // 1 deep in the grotto
-    if (k === this.dark && f === this.flood) return;
-    this.dark = k; this.flood = f;
     const mix = (a, b) => a + (b - a) * k;
-    this.sun.intensity = mix(1.7, 0.12);
-    // in the grotto the sea rises and lights the rock from below
-    FLOOD.value = f;
+    AIR.value.set(h, u, this.flashT * out, this.cloud);
+    // in the grotto the sea rises and lights the rock from below; undersea it's over your head
+    FLOOD.value = Math.max(f, 0.6 * u);
     this.seaY = OCEAN.y + (OCEAN.flooded - OCEAN.y) * f;
-    this.hemi.groundColor.setHex(0x08060e).lerp(_glow, f);
-    this.hemi.intensity = mix(0.8, 0.9) + 1.6 * f;
-    this.fill.intensity = mix(0.7, 1.3);
+    this.hemi.groundColor.setHex(0x08060e).lerp(_glow, Math.max(f, u * 0.6));
+    this.hemi.intensity = mix(0.8, 0.9) + 1.6 * f + 0.9 * u * out + 3.5 * this.flashT * out;
+    this.sun.intensity = mix(1.7 * (1 - 0.45 * Math.max(h, u)), 0.12);
+    this.fill.intensity = mix(0.7, 1.3) + 0.5 * u * out;
     this.lamp.intensity = mix(45, 130);
     this.lamp.distance = mix(40, 60);
     this.scene.environmentIntensity = mix(0.6, 0.4);
-    this.scene.fog.near = mix(VIEW.fogNear, 20);
-    this.scene.fog.far = mix(VIEW.fogFar, VIEW.caveFogFar);
+    // haze: about three seconds of view, whatever your speed
+    const see = Math.max(SKY.hazeMin, speedAt(s) * SKY.hazeSecs);
+    const near = THREE.MathUtils.lerp(VIEW.fogNear, see * 0.3, h), far = THREE.MathUtils.lerp(VIEW.fogFar, see, h);
+    this.scene.fog.near = mix(near * (1 - 0.45 * u), 20);
+    this.scene.fog.far = mix(far * (1 - 0.1 * u), VIEW.caveFogFar);
+    this.applyFogHue();
+  }
+
+  // Bolts on the track ahead, and harmless ones off in the distance.
+  tickStorm(dt) {
+    const P = this.P, spd = speedAt(P.s);
+    for (const w of this.pending) w.t -= dt;
+    const landing = this.pending.filter(w => w.t <= 0);
+    this.pending = this.pending.filter(w => w.t > 0);
+    for (const w of landing) this.boltLands(w);
+    if (this.state !== 'run' || this.vary.weather(sectorOf(P.s).idx) !== 'storm') return;
+    const every = ([a, b]) => a + Math.random() * (b - a);
+    const top = this.view.around.kind === 'reef' ? SEA_ABOVE : 85;
+    if ((this.farT -= dt) <= 0) {
+      this.farT = every(SKY.stormFar);
+      const x = P.x + (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 110);
+      this.storm.strike(x, this.view.around.kind === 'sea' ? this.seaY : this.view.around.bed, P.s + 90 + Math.random() * 130, top, false);
+      this.lightUp(0.35);
+      this.audio.thunder(0.3);
+    }
+    if ((this.boltT -= dt) <= 0 && !this.shield) {
+      this.boltT = 0.15;   // no good spot: try again shortly
+      const row = Math.floor((P.s + spd * SKY.stormAhead) / ROW);
+      for (let k = 0; k < 4; k++) {
+        const r = this.track.rows.get(row + k);
+        if (!r || !r.floor.length || r.sec !== this.sector) continue;
+        // half of them come for you; the rest land anywhere
+        const f = r.floor[Math.floor(Math.random() * r.floor.length)];
+        const x = Math.random() < 0.5 ? P.x + (Math.random() - 0.5) * 2 : f[0] + Math.random() * (f[1] - f[0]);
+        const spot = this.track.strikeSpot(row + k, x, 1.7 + Math.random() * 1.7, spd);
+        // warnings still on their way count as hazards too
+        if (!spot || this.pending.some(w => Math.abs(w.i - spot.i) < 12)) continue;
+        this.pending.push({ ...spot, t: SKY.stormWarn, warn: SKY.stormWarn });
+        this.audio.charge(SKY.stormWarn);
+        this.boltT = every(SKY.stormEvery);
+        break;
+      }
+    }
+  }
+
+  boltLands(w) {
+    this.track.ignite(w);
+    const x = (w.x0 + w.x1) / 2, z = -(w.s - this.origin);
+    this.storm.strike(x, 0, w.s, this.view.around.kind === 'reef' ? SEA_ABOVE : 85, true);
+    this.fx.burst(60, x, 0.2, z, 0xbff4ff, 9, { up: 3, life: 0.8, grav: 14 });
+    this.fx.burst(40, x, 0.2, z, C.orange, 6, { up: 2, life: 1, grav: 8 });
+    this.lightUp(0.8);
+    this.audio.thunder(1);
+    this.input.pulse(0.35, 70);
+  }
+
+  // Flashes are soft and never come faster than about three a second.
+  lightUp(a) {
+    if (this.time - (this.litAt ?? -1) < 0.34) return;
+    this.litAt = this.time;
+    this.flashT = Math.max(this.flashT, a);
+  }
+
+  why() {
+    if (this.deathKind === 'fall') return SURROUNDINGS[this.view.around.kind].lost;
+    return DEATHS[this.deathKind] || 'GAME OVER';
   }
 
   // ── runs ────────────────────────────────────────────────────────────────────
@@ -141,6 +227,7 @@ class Game {
   newRun(seed) {
     this.seed = seed ?? ((Math.random() * 1e9) | 0);
     this.track = new Track(this.seed);
+    this.vary = new Variety(this.seed, this.force);
     this.origin = 0;
     this.P = { s: 1, x: 0, y: 0, vx: 0, vy: 0, speed: 0, grounded: true, coyote: 0, jumpBuf: 0, bumpCd: 0, wallT: 1, airT: 0 };
     this.crystals = 0; this.bonus = 0; this.combo = 0; this.missed = 0;
@@ -152,8 +239,8 @@ class Game {
     this.setHue(hueOf(0) / 360);
     this.deathKind = '';
     // a practice run starts at another sector (its score doesn't count as a best)
-    this.practice = this.startSector > 0;
-    if (this.practice) {
+    this.practice = this.startSector > 0 || !!this.force.surroundings || !!this.force.weather;
+    if (this.startSector > 0) {
       this.sector = this.startSector;
       this.P.s = this.sector * SECTION_LEN + 1;
       this.origin = Math.floor(this.P.s / VIEW.rebase) * VIEW.rebase;
@@ -162,7 +249,10 @@ class Game {
     const pr = Math.floor(this.P.s / ROW);
     this.track.ensure(pr + VIEW.planRows);
     this.track.prune(pr - VIEW.behindRows);
-    if (this.practice) this.P.x = this.track.rows.get(pr).lane;
+    if (this.startSector > 0) this.P.x = this.track.rows.get(pr).lane;
+    this.pending = [];      // lightning on its way to the track
+    this.boltT = 2; this.farT = 1;
+    this.settleAir();
     this.ship.visible = true;
   }
 
@@ -174,7 +264,7 @@ class Game {
     this.P.speed = speedAt(this.P.s) * 0.7;
     this.audio.drums = true; this.audio.level = this.sector;
     this.head.zeroX = this.camera.position.x;
-    this.showBanner(`SECTOR ${this.sector + 1} · ${sectorOf(this.P.s).gen.name}`);
+    this.showBanner(`SECTOR ${this.sector + 1} · ${this.vary.title(this.sector)}`);
     this.setOverMsg(null);
   }
 
@@ -207,9 +297,9 @@ class Game {
     this.audio.drums = false;
     const P = this.P, z = -(P.s - this.origin);
     if (kind === 'fall') {
-      this.audio.splash();
-      this.fx.burst(140, P.x, this.seaY, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 });
-      this.flash.hit(0x00f0ff, 0.5);
+      const sea = this.view.around.kind === 'sea';
+      if (sea) { this.audio.splash(); this.fx.burst(140, P.x, this.seaY, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 }); } else this.audio.powerDown();
+      this.flash.hit({ spikes: C.orange, forest: C.green }[this.view.around.kind] ?? 0x00f0ff, 0.5);
       this.input.pulse(0.8, 200);
     } else if (kind === 'vibe') {
       this.audio.powerDown();
@@ -221,7 +311,7 @@ class Game {
       this.fx.burst(120, P.x, P.y + 0.4, z - 0.6, C.magenta, 12, { life: 1.6, grav: 10 });
       this.fx.burst(90, P.x, P.y + 0.4, z - 0.6, C.cyan, 9, { life: 1.6, grav: 10 });
       this.fx.burst(60, P.x, P.y + 0.4, z - 0.6, C.orange, 14, { life: 1.0, grav: 6 });
-      this.flash.hit(kind === 'spikes' ? 0xff1f4b : 0xffffff, 0.85);
+      this.flash.hit(kind === 'spikes' || kind === 'fire' ? 0xff1f4b : 0xffffff, 0.85);
       this.input.pulse(1, 400);
     }
     const sc = this.score();
@@ -305,9 +395,9 @@ class Game {
     }
 
     if (!this.shield) for (const row of rows) for (const hz of row.hazards) {
-      if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die('spikes'); return; }
+      if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die(hz.fire ? 'fire' : 'spikes'); return; }
     }
-    if (P.y < this.seaY + PLAYER.deathDrop) this.die('fall');
+    if (P.y < (this.view.around.lost ?? this.seaY + PLAYER.deathDrop)) this.die('fall');
   }
 
   // ── boost ───────────────────────────────────────────────────────────────────
@@ -475,8 +565,9 @@ class Game {
     for (let d = 1; d <= 8; d += 0.5) {
       const row = this.track.rows.get(Math.floor((P.s + HD + d) / ROW));
       if (!row) continue;
+      const on2 = clamp(row.lane, P.x - 1.5, P.x + 1.5);   // where it's heading, not just where it is
       const onFloor = row.floor.some(f => P.x > f[0] && P.x < f[1]);
-      const spiky = row.hazards.some(hz => hz.s0 - (P.s + HD) < lead && hz.s0 > P.s && P.x + HW > hz.x0 && P.x - HW < hz.x1);
+      const spiky = row.hazards.some(hz => hz.s0 - (P.s + HD) < lead && hz.s0 > P.s && Math.max(P.x, on2) + HW > hz.x0 && Math.min(P.x, on2) - HW < hz.x1);
       if ((!onFloor && d < lead) || spiky) { P.jumpBuf = PLAYER.jumpBuffer; break; }
     }
     if (!P.grounded && this.steerWas) return this.steerWas;   // hold the stick over in the air
@@ -528,6 +619,7 @@ class Game {
     const n = Math.max(1, Math.ceil(P.speed * dt / 0.25));
     for (let i = 0; i < n && this.state === 'run'; i++) this.step(dt / n);
     if (this.state === 'run') this.crystalsNear(from);
+    this.tickStorm(dt);
 
     const sec = sectorOf(P.s);
     if (sec.idx !== this.sector) {
@@ -535,7 +627,7 @@ class Game {
       this.audio.level = sec.idx;
       this.hueT = hueOf(sec.idx) / 360;
       this.audio.sector();
-      this.showBanner(`SECTOR ${sec.idx + 1} · ${sec.gen.name}`);
+      this.showBanner(`SECTOR ${sec.idx + 1} · ${this.vary.title(sec.idx)}`);
     }
   }
 
@@ -564,7 +656,7 @@ class Game {
       this.dyingT += dt;
       P.speed *= Math.max(0, 1 - dt * 3);
       P.s += P.speed * dt;
-      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(this.seaY - 3, P.y + P.vy * dt); }
+      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(this.view.around.kind === 'sea' ? this.seaY - 3 : this.view.around.bed + 3, P.y + P.vy * dt); }
       if (this.dyingT > 1.6) { this.state = 'over'; this.overT = 0; this.setOverMsg(true); }
     }
     if (this.state === 'over') this.overT += dt;
@@ -574,8 +666,12 @@ class Game {
     this.track.ensure(pr + VIEW.planRows);
     this.track.prune(pr - VIEW.behindRows);
     while (P.s - this.origin > VIEW.rebase) { this.origin += VIEW.rebase; this.fx.shiftZ(VIEW.rebase); }
+    this.view.around.set(this.vary.at(P.s).kind, this.seed);
     this.view.rebuild(this.track, this.origin, pr + VIEW.aheadRows);
-    this.setDark(this.view.cliff.update(this.track, P.s, this.origin, pr - VIEW.behindRows, pr + VIEW.aheadRows, this.scene.fog.color));
+    const dark = (this.view.cliff.update(this.track, P.s, this.origin, pr - VIEW.behindRows, pr + VIEW.aheadRows, this.scene.fog.color));
+    this.setAir(dt, dark);
+    this.view.around.update(this.track, P.s, this.origin, P.x, -(P.s - this.origin));
+    this.storm.update(dt, this.track, this.origin, pr + VIEW.aheadRows, this.pending);
     this.view.updateGems(this.track, this.origin, this.time);
 
     const z = -(P.s - this.origin);
@@ -589,7 +685,8 @@ class Game {
     }
 
     this.sky.position.set(P.x, P.y, z);
-    this.ocean.position.set(Math.round(P.x / 4) * 4, this.seaY, Math.round(z / 4) * 4);
+    this.ocean.position.set(Math.round(P.x / 4) * 4, this.view.around.kind === 'reef' ? SEA_ABOVE : this.seaY, Math.round(z / 4) * 4);
+    this.ocean.visible = ['sea', 'reef'].includes(this.view.around.kind);
     this.ocean.material.uniforms.uTime.value = this.time;
     this.skyMat.uniforms.uTime.value = TIME.value = this.time;
     this.wind.update(dt, this.state === 'run' || this.state === 'dying' ? P.speed : 2, this.time, P.x, z);
@@ -637,7 +734,7 @@ class Game {
   setOverMsg(on) {
     const el = document.getElementById('center');
     if (!on) { el.textContent = ''; return; }
-    const why = DEATHS[this.deathKind] || 'GAME OVER';
+    const why = this.why();
     el.innerHTML = `<b>${why}</b><br>${this.score().toLocaleString()} pts · ${Math.floor(this.P.s)} m · ${this.crystals} crystals<br>` +
       `${this.newBest ? 'NEW BEST!' : 'best ' + this.best.toLocaleString()}<br><span class="small">Space / tap jump to run again</span>`;
   }
@@ -672,7 +769,7 @@ class Game {
       el.children[2].firstElementChild.style.width = `${b.v * 100}%`;
     });
     const dom = document.getElementById('stats');
-    dom.textContent = `${pts}\n${stats}\n${sec.gen.name}${params.has('stats') ? `\n${this.fps.toFixed(0)} fps · ${this.renderer.info.render.calls} draws` : ''}`;
+    dom.textContent = `${pts}\n${stats}\n${this.vary.title(sec.idx)}${params.has('stats') ? `\n${this.fps.toFixed(0)} fps · ${this.renderer.info.render.calls} draws` : ''}`;
 
     this.hud.mesh.visible = xr && this.state !== 'ready';
     if (this.hud.mesh.visible) this.hud.draw(dt, pts, stats, gauges);
@@ -680,9 +777,9 @@ class Game {
     let lines = null;
     if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Grab cyan crystals to keep your vibe', '3 green ones: squeeze a grip to BOOST', 'B / Y: re-centre lean'];
     else if (this.state === 'over') {
-      const why = DEATHS[this.deathKind] || 'GAME OVER';
+      const why = this.why();
       lines = [`# ${why}`, `${sc.toLocaleString()} pts · ${Math.floor(P.s)} m`, `${this.crystals} crystals`, this.newBest ? 'NEW BEST!' : `best ${this.best.toLocaleString()}`, 'Pull a trigger to run again'];
-    } else if (this.banner.t > 0) lines = [`# ${this.banner.text.split(' · ')[0]}`, this.banner.text.split(' · ')[1] || ''];
+    } else if (this.banner.t > 0) lines = this.banner.text.split(' · ').map((t, i) => (i ? t : `# ${t}`));
     else if (this.paused) lines = ['# PAUSED'];
     this.msg.mesh.visible = xr && !!lines;
     if (this.msg.mesh.visible) this.msg.lines(lines, { top: 112, size: 44, lh: 62, big: 78 });
@@ -709,10 +806,19 @@ class Game {
     const from = document.getElementById('opt-sector');
     GENS.forEach((g, i) => from.add(new Option(`${i + 1} · ${g.name}`, i)));
     if (this.startSector < GENS.length) from.value = this.startSector;
+    const again = () => { if (this.state === 'ready' || this.state === 'over') { this.newRun(); this.state = 'ready'; this.setOverMsg(null); } };
     from.addEventListener('change', () => {
       this.startSector = Number(from.value);
-      if (this.state === 'ready' || this.state === 'over') { this.newRun(); this.state = 'ready'; this.setOverMsg(null); }
+      again();
     });
+
+    for (const [id, key, all] of [['opt-around', 'surroundings', SURROUNDINGS], ['opt-weather', 'weather', WEATHER]]) {
+      const el = document.getElementById(id);
+      el.add(new Option('AS IT COMES', ''));
+      for (const k of Object.keys(all)) el.add(new Option(all[k].name || { sea: 'OPEN SEA', clear: 'CLEAR' }[k], k));
+      el.value = this.force[key];
+      el.addEventListener('change', () => { this.force[key] = el.value; again(); });
+    }
 
     const show = v => { overlay.classList.toggle('hidden', !v); document.body.classList.toggle('playing', !v); this.playing = !v; };
     this.playing = false;
@@ -764,7 +870,7 @@ window.addEventListener('DOMContentLoaded', () => {
       game: g,
       get P() { return g.P; },
       get state() { return g.state; },
-      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.planRows); },
+      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.planRows); g.pending = []; g.settleAir(); },
       // run the game without drawing, at a fixed 60 Hz, for soak tests
       sim(seconds) {
         const dt = 1 / 60;

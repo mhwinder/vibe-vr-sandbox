@@ -1,6 +1,8 @@
 // Look of the world: glitter-sand material, the cyber ocean, the synth sky, and the
 // instanced meshes that draw the track.
 import * as THREE from 'three';
+import { FLOOR_Y0 } from './track.js';
+import { Surroundings } from './surroundings.js';
 
 // World-space patterns (sand texture, ocean waves, strata) all repeat every 400 m along z,
 // so shifting the world origin back by 400 m (see VIEW.rebase) is invisible.
@@ -15,6 +17,12 @@ export const HUE = { value: 0 };
 // How deep in the grotto you are, 0 to 1: brightens the sea and throws its light on the rock.
 export const FLOOD = { value: 0 };
 export const TIME = { value: 0 };
+// The drop off the track: everything below ABYSS.x fades into ABYSS_COL, fully gone by ABYSS.y.
+// ABYSS.z: how much (0 over the open sea).
+export const ABYSS = { value: new THREE.Vector3(-12, -50, 0) };
+export const ABYSS_COL = { value: new THREE.Color() };
+// The air: x haze, y undersea, z lightning flash, w storm clouds, each 0 to 1.
+export const AIR = { value: new THREE.Vector4() };
 const HUE_GLSL = /* glsl */`
   uniform float uHue;
   vec3 hueShift(vec3 c) {
@@ -28,9 +36,15 @@ const HUE_GLSL = /* glsl */`
   }
 `;
 // The fog and clear colour, turned the same way (in sRGB, like the sky).
-const _hsl = {};
+const _hsl = {}, _a = new THREE.Color(), _b = new THREE.Color(), REEF_HEX = 0x07304a, FLASH_HEX = 0x6a5c9a;
+// The fog's colour before the hue: purple dusk, or deep blue undersea, lit up by lightning.
+// Mixed as plain sRGB numbers, like the sky shader does, so the two match at the horizon.
+export const HORIZON = { value: new THREE.Vector3() };
+const raw = (c, hex) => c.setHex(hex, THREE.LinearSRGBColorSpace);
 export function hueFog(color, turns) {
-  color.setHex(FOG_HEX).getHSL(_hsl, THREE.SRGBColorSpace);
+  raw(_a, FOG_HEX).lerp(raw(_b, REEF_HEX), AIR.value.y).lerp(raw(_b, FLASH_HEX), AIR.value.z * 0.45);
+  HORIZON.value.set(_a.r, _a.g, _a.b);
+  color.setRGB(_a.r, _a.g, _a.b, THREE.SRGBColorSpace).getHSL(_hsl, THREE.SRGBColorSpace);
   return color.setHSL((_hsl.h + turns) % 1, _hsl.s, _hsl.l, THREE.SRGBColorSpace);
 }
 
@@ -83,6 +97,7 @@ export function makeSandMaterial(renderer) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTexScale = { value: TEX_SCALE };
     sh.uniforms.uHue = HUE; sh.uniforms.uFlood = FLOOD; sh.uniforms.uTime = TIME;
+    sh.uniforms.uAbyss = ABYSS; sh.uniforms.uAbyssCol = ABYSS_COL;
     sh.vertexShader = 'uniform float uTexScale;\nvarying vec3 vTpW;\nvarying vec3 vTpN;\n' +
       sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       vec4 tpP = vec4(position, 1.0);
@@ -100,7 +115,7 @@ export function makeSandMaterial(renderer) {
       #ifdef USE_ROUGHNESSMAP
         vRoughnessMapUv = tpUv;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\nuniform float uFlood;\nuniform float uTime;\n' + HUE_GLSL +
+    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\nuniform float uFlood;\nuniform float uTime;\nuniform vec3 uAbyss;\nuniform vec3 uAbyssCol;\n' + HUE_GLSL +
       sh.fragmentShader.replace('#include <opaque_fragment>', `
       if (uFlood > 0.0) {
         // water light: a net of bright ripples (it repeats every 400 m, like everything else)
@@ -108,10 +123,11 @@ export function makeSandMaterial(renderer) {
         q += vec2(sin(q.y * 1.5 + uTime * 0.9), sin(q.x * 1.7 - uTime * 0.7)) * 0.7;
         float net = 1.0 - abs(sin(q.x + uTime * 0.4) * 0.5 + sin(q.y - uTime * 0.5) * 0.5);
         float lit = pow(net, 9.0) * 0.5 + 0.06;
-        // on walls and roof, not the floor; fading as it climbs
-        lit *= (0.12 + 0.88 * step(vTpW.y, 30.0) * smoothstep(-0.1, 0.4, vTpW.y)) * (1.0 - 0.5 * smoothstep(0.0, 14.0, vTpW.y));
+        // on everything but the track's floor; fading as it climbs
+        lit *= (1.0 - 0.88 * step(0.5, vTpN.y) * step(abs(vTpW.y), 0.3)) * (1.0 - 0.5 * smoothstep(0.0, 14.0, vTpW.y));
         outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood;
       }
+      outgoingLight = mix(outgoingLight, uAbyssCol, uAbyss.z * smoothstep(uAbyss.x, uAbyss.y, vTpW.y));
       #include <opaque_fragment>
       gl_FragColor.rgb = hueShift(gl_FragColor.rgb);`).replace('#include <color_fragment>', `#include <color_fragment>
       float tpVert = 1.0 - abs(vTpN.y);
@@ -125,14 +141,15 @@ export function makeSandMaterial(renderer) {
 // ── Synth sky ─────────────────────────────────────────────────────────────────
 // Colours here are written straight out (sRGB), the same space three.js mixes fog in,
 // so the horizon matches the fog exactly.
-export function makeSkyMaterial(fog) {
+// live: takes the weather and the undersea light. (The copy used for reflections doesn't.)
+export function makeSkyMaterial(fog, live = false) {
   return new THREE.ShaderMaterial({
-    uniforms: { uHue: HUE, uTime: { value: 0 }, uHorizon: { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR } },
+    uniforms: { uHue: HUE, uTime: { value: 0 }, uAir: live ? AIR : { value: new THREE.Vector4() }, uHorizon: live ? HORIZON : { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR } },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: HUE_GLSL + /* glsl */`
-      uniform float uTime; uniform vec3 uHorizon; uniform vec3 uSun;
+      uniform float uTime; uniform vec3 uHorizon; uniform vec3 uSun; uniform vec4 uAir;
       varying vec3 vDir;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main() {
@@ -142,6 +159,8 @@ export function makeSkyMaterial(fog) {
         col = mix(col, uHorizon * 0.6, smoothstep(0.0, -0.2, h));
         col += vec3(0.45, 0.1, 0.32) * exp(-abs(h) * 16.0) * 0.35;
         // the striped synth sun, low on the horizon dead ahead
+        // undersea, the sun wavers through the water
+        d.xy += uAir.y * 0.02 * vec2(sin(d.y * 40.0 + uTime * 1.3), sin(d.x * 30.0 + uTime));
         float ang = acos(clamp(dot(d, uSun), -1.0, 1.0));
         float R = 0.21;
         float v = clamp((d.y - (uSun.y - R)) / (2.0 * R), 0.0, 1.0);
@@ -156,6 +175,24 @@ export function makeSkyMaterial(fog) {
           float s = hash(floor(d * 260.0));
           col += vec3(step(0.9965, s)) * 0.9 * smoothstep(0.04, 0.35, h) * (0.6 + 0.4 * sin(uTime * 3.0 + s * 90.0));
         }
+        if (uAir.w > 0.0) {   // rolling storm clouds, lit from inside by each flash
+          vec2 q = vec2(d.x, d.y * 3.0) * 5.0 + vec2(uTime * 0.06, 0.0);
+          float c = 0.0, a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            q += vec2(sin(q.y * 1.7 + float(i) * 2.1), sin(q.x * 1.3 + uTime * 0.05)) * 0.6;
+            c += a * (0.5 + 0.5 * sin(q.x) * sin(q.y + 1.0)); a *= 0.5; q *= 2.1;
+          }
+          c = smoothstep(0.3, 0.75, c + 0.25 * smoothstep(0.1, 0.5, h)) * smoothstep(0.03, 0.22, h);
+          col = mix(col, uHorizon * (0.25 + 0.5 * (1.0 - c)) + vec3(0.4, 0.36, 0.62) * uAir.z * c, uAir.w * c * 0.9);
+        }
+        // lightning lights the clouds; haze and water swallow the sky
+        col += vec3(0.28, 0.24, 0.42) * uAir.z * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.3, h);
+        vec3 murk = uHorizon;
+        if (uAir.x > 0.0) {   // a little static in the haze
+          float n = hash(floor(d * 140.0) + floor(uTime * 14.0));
+          murk += (n - 0.5) * 0.05 * uAir.x * smoothstep(0.05, 0.25, h);
+        }
+        col = mix(col, murk, max(uAir.x * mix(1.0, 0.8, smoothstep(0.1, 0.6, h)), uAir.y * 0.86));
         gl_FragColor = vec4(hueShift(col), 1.0);
       }`,
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -168,7 +205,7 @@ export function makeOceanMaterial() {
   return new THREE.ShaderMaterial({
     // (merge copies its values, so the shared hue goes in after it)
     uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD },
-    fog: true,
+    fog: true, side: THREE.DoubleSide,   // seen from below, undersea
     vertexShader: /* glsl */`
       uniform float uTime;
       varying vec3 vW; varying float vH; varying vec3 vN;
@@ -195,6 +232,7 @@ export function makeOceanMaterial() {
       void main() {
         vec3 V = normalize(cameraPosition - vW);
         vec3 N = normalize(vN);
+        if (dot(N, V) < 0.0) N = -N;
         float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         vec3 col = vec3(0.0, 0.02, 0.05) + vec3(0.0, 0.1, 0.16) * smoothstep(-0.8, 1.2, vH);
         vec2 gp = vW.xz / 4.0;
@@ -219,20 +257,22 @@ export function makeOceanMaterial() {
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler();
 
 // Neon lines turn with the world's hue, except the ones marked `keep` (spike lines stay red).
-function makeNeonMaterial() {
+// sway: for weeds, which bend more the higher up they go.
+export function makeNeonMaterial(sway = false) {
   const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uHue = HUE;
-    sh.vertexShader = 'attribute float aKeep;\nvarying float vKeep;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n      vKeep = aKeep;');
+    sh.uniforms.uHue = HUE; sh.uniforms.uTime = TIME;
+    sh.vertexShader = 'uniform float uTime;\nattribute float aKeep;\nvarying float vKeep;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n      vKeep = aKeep;' +
+        (sway ? '\n      transformed.x += sin(uTime * 0.9 + instanceMatrix[3].z * 0.31416 + position.y * 4.0) * position.y * position.y * 0.9;' : ''));
     sh.fragmentShader = 'varying float vKeep;\n' + HUE_GLSL +
       sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n      if (vKeep < 0.5) diffuseColor.rgb = hueShift(diffuseColor.rgb);');
   };
-  m.customProgramCacheKey = () => 'neon-canyon-neon';
+  m.customProgramCacheKey = () => 'neon-canyon-neon' + sway;
   return m;
 }
 
-function inst(geo, mat, max) {
+export function inst(geo, mat, max) {
   const m = new THREE.InstancedMesh(geo, mat, max);
   m.frustumCulled = false;
   m.setColorAt(0, _c.set(0xffffff));
@@ -241,7 +281,7 @@ function inst(geo, mat, max) {
 }
 
 // Where a shape stands. A negative height hangs down from y.
-function shapeMatrix(x, y, z, h, w, yaw, lean) {
+export function shapeMatrix(x, y, z, h, w, yaw, lean) {
   _e.set(h < 0 ? Math.PI : 0, yaw, lean);
   return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e), _s.set(w, Math.abs(h), w));
 }
@@ -249,7 +289,7 @@ function shapeMatrix(x, y, z, h, w, yaw, lean) {
 // ── Obelisks and rock spikes ──────────────────────────────────────────────────
 // Each is one unit tall on a one-unit base, stretched per instance: a flat-shaded solid, and a
 // frame of thin neon bars along its edges that takes the same matrix.
-function loft(rings, spine) {
+export function loft(rings, spine) {
   const tris = [], bars = [], n = rings[0].length;
   const W = spine.w;   // half a bar's width, as a share of the shape's width
   const quad = (a, b, c, d, out) => out.push(...a, ...b, ...c, ...a, ...c, ...d);
@@ -286,13 +326,13 @@ function obeliskGeo() {
   return loft([sq(0.5, 0), sq(0.31, 0.88), [[0, 1, 0]]], { up: 1, level: [0, 1], w: 0.028 });
 }
 
-function rockGeo() {
+export function rockGeo(w = 0.018) {
   const N = 6, wob = [0.1, -0.16, 0.12, -0.08, 0.17, -0.1];
   const ring = (r, y, tw) => Array.from({ length: N }, (_, k) => {
     const a = -(k + wob[(k + tw) % N]) / N * Math.PI * 2, q = r * (1 + wob[(k * 2 + tw) % N]);
     return [Math.cos(a) * q, y, Math.sin(a) * q];
   });
-  return loft([ring(0.5, 0, 0), ring(0.33, 0.3, 1), ring(0.17, 0.66, 3), [[0.02, 1, 0]]], { up: 2, level: [], w: 0.018 });
+  return loft([ring(0.5, 0, 0), ring(0.33, 0.3, 1), ring(0.17, 0.66, 3), [[0.02, 1, 0]]], { up: 2, level: [], w });
 }
 
 // ── The cliff at each end of the cave ─────────────────────────────────────────
@@ -309,14 +349,14 @@ export class Cliff {
     for (let x = -260; x < 260; x += 13) {
       const c = Math.max(0, 1 - Math.abs(x) / 280);
       const x0 = x + r(-1, 0), x1 = x + 14, h = 24 + 34 * c * r(0.7, 1);
-      if (x1 < -MOUTH_W || x0 > MOUTH_W) slabs.push([x0, x1, -14, h, r(-20, 0), r(2, 8)]);
+      if (x1 < -MOUTH_W || x0 > MOUTH_W) slabs.push([x0, x1, -60, h, r(-20, 0), r(2, 8)]);
     }
-    slabs.push([-26, -MOUTH_W, -14, 52, -20, 3], [MOUTH_W, 26, -14, 46, -20, 3.5]);
+    slabs.push([-26, -MOUTH_W, -60, 52, -20, 3], [MOUTH_W, 26, -60, 46, -20, 3.5]);
     slabs.push([-15, 2, MOUTH_H, 50, -20, 5], [1, 15, MOUTH_H + 0.8, 56, -20, 3]);
     // crags: great rock spikes leaning on the front, bigger towards the edges
     for (let k = 0; k < 46; k++) {
-      const x = (k % 2 ? 1 : -1) * (22 + Math.pow(r(0, 1), 1.4) * 230), w = r(16, 38);
-      crags.push([x, -14, r(-6, 4), r(45, 110) * (1 - Math.abs(x) / 600), w, r(0, 6)]);
+      const x = (k % 2 ? 1 : -1) * (34 + Math.pow(r(0, 1), 1.4) * 218), w = r(16, 34);
+      crags.push([x, -55, r(-6, 4), r(45, 110) * (1 - Math.abs(x) / 600) + 41, w * 1.4, r(0, 6)]);
     }
     // the peaks over the mouth, standing on the slabs
     for (let k = 0; k < 12; k++) crags.push([-44 + k * 8 + r(-3, 3), 22, r(-12, -4), r(55, 95) * (1 - Math.abs(k - 5.5) * 0.07), r(24, 34), r(0, 6)]);
@@ -397,6 +437,7 @@ export class TrackView {
       cone: [inst(rock.solid, sandMat, 1500), inst(rock.frame, neonMat, 1500)],
     };
     this.cliff = new Cliff(scene, sandMat, neonMat, rock);
+    this.around = new Surroundings(scene, sandMat, neonMat, rockGeo(0.009));   // thinner lines: they're huge
     this.keep = new THREE.InstancedBufferAttribute(new Float32Array(4500), 1);
     this.neon.geometry.setAttribute('aKeep', this.keep);
     const spikeGeo = new THREE.ConeGeometry(0.42, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0);
@@ -410,8 +451,9 @@ export class TrackView {
   }
 
   box(mesh, k, b, origin) {
-    _p.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, -((b.s0 + b.s1) / 2 - origin));
-    _s.set(b.x1 - b.x0, b.y1 - b.y0, b.s1 - b.s0);
+    const y0 = b.y0 === FLOOR_Y0 ? this.bed : b.y0;   // whatever stands on the sea floor reaches the bottom, however deep
+    _p.set((b.x0 + b.x1) / 2, (y0 + b.y1) / 2, -((b.s0 + b.s1) / 2 - origin));
+    _s.set(b.x1 - b.x0, b.y1 - y0, b.s1 - b.s0);
     _q.identity();
     _m.compose(_p, _q, _s);
     mesh.setMatrixAt(k, _m);
@@ -422,7 +464,9 @@ export class TrackView {
   // The track is built further ahead than this draws it (last: the furthest row to draw), so a
   // cave's cliff can be put in place while it's still far off.
   rebuild(track, origin, last) {
-    if (track.version === this.version && origin === this.origin && last === this.last) return;
+    const { bed, kind } = this.around;
+    if (track.version === this.version && origin === this.origin && last === this.last && bed === this.bed) return;
+    this.bed = bed;
     this.version = track.version; this.origin = origin; this.last = last;
     const count = { obelisk: 0, cone: 0 }, lit = { obelisk: 0, cone: 0 };   // plain rocks have no frame
     let ns = 0, nn = 0, np = 0;
@@ -430,6 +474,7 @@ export class TrackView {
     for (const row of track.rows.values()) {
       if (row.i > last) continue;
       for (const o of row.shapes) {
+        if (o.sea && kind !== 'sea') continue;
         const [solid, frame] = this.shapes[o.kind], k = count[o.kind];
         if (k >= solid.instanceMatrix.count) continue;
         count[o.kind]++;

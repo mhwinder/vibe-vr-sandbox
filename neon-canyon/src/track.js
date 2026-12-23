@@ -41,7 +41,7 @@ const KIND_COLOR = { cyan: C.cyan, gold: C.gold, boost: C.green };
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-function mulberry32(a) {
+export function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -64,6 +64,9 @@ function subtract(A, B) {
   }
   return out.filter(a => a[1] - a[0] > 0.05);
 }
+
+// What a strip of spikes (or fire) from x0 to x1 hits.
+function spikeBox(x0, x1, s) { return { x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 }; }
 
 function grayHex(v) { const c = Math.round(clamp(v, 0, 1) * 255); return (c << 16) | (c << 8) | c; }
 
@@ -141,6 +144,7 @@ const Canyon = {
 
 const Causeway = {
   name: 'GLASS CAUSEWAY',
+  open: true,    // no walls: you can see what's all around
   hue: 0,
   row(T, row, d, spd) {
     const st = T.st, rs = st.rowInSec;
@@ -209,6 +213,7 @@ const Causeway = {
 
 const Pillars = {
   name: 'OBSIDIAN FOREST',
+  open: true,
   hue: 0,
   walls: true,
   row(T, row, d, spd) {
@@ -389,6 +394,7 @@ const Gorge = {
     // an obelisk standing in the sea between the ledges
     if (g.mode === 'jump' && !ev && !st.ev && g.n > 3 && T.chance(0.1)) {
       T.column(row, cx + T.r(-0.6, 0.6), row.s0 + 2, T.r(1.3, 1.9), T.r(5, 10), FLOOR_Y0);
+      T.sand(row, cx - 0.9, cx + 0.9, FLOOR_Y0, FLOOR_Y0 + 1, row.s0 + 1, row.s0 + 3, grayHex(0.05), false);   // its footing, where the drop is deeper
     }
 
     // High walls: one block a row at the bottom, then bigger, coarser ones above and behind.
@@ -553,10 +559,10 @@ export class Track {
     }
     const row = {
       i, s0: dist, s1: dist + ROW,
-      sand: [], solids: [], hazards: [], neon: [], shapes: [], spikes: [], crystals: [], floor: [],
+      sand: [], solids: [], hazards: [], neon: [], shapes: [], spikes: [], fires: [], crystals: [], floor: [],
     };
     st.gen.row(this, row, d, spd);
-    row.cx = st.cx; row.cave = !!st.gen.cave;
+    row.cx = st.cx; row.cave = !!st.gen.cave; row.open = !!st.gen.open; row.sec = sec;
     if (row.cave && st.rowInSec === SECTION_ROWS - 1) this.caves[this.caves.length - 1].x1 = st.cx;
     row.eL = st.eL; row.eR = st.eR; row.walls = !!st.gen.walls;
     row.lane = st.lane;   // where the guaranteed-safe path is at the end of this row
@@ -754,14 +760,50 @@ export class Track {
     for (let k = 0; k < n; k++) {
       row.spikes.push({ x: x0 + sp * (k + 0.5), s: s + this.r(-0.15, 0.15), size: this.r(0.85, 1.15) });
     }
-    row.hazards.push({ x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 });
+    row.hazards.push(spikeBox(x0, x1, s));
     this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
     row.neon[row.neon.length - 1].keep = true;   // danger red, whatever the world's hue
   }
 
+  // --- lightning -------------------------------------------------------------
+
+  // Could a bolt land on row i, w wide around x? Returns where its fire would burn, or null.
+  // Off the safe lane it can land beside it. On the lane it has to be jumpable, so there must be
+  // clear floor for a run-up and a landing, both for this fire and for whatever is before it.
+  strikeSpot(i, x, w, spd) {
+    const row = this.rows.get(i);
+    if (!row || row.cave || row.hazards.length) return null;
+    const f = row.floor.find(p => x > p[0] && x < p[1]);
+    if (!f) return null;
+    const x0 = Math.max(f[0] + 0.1, x - w / 2), x1 = Math.min(f[1] - 0.1, x + w / 2);
+    if (x1 - x0 < 1.2) return null;
+    const lanes = [-1, 0, 1].map(k => this.rows.get(i + k)?.lane ?? row.lane);
+    const hit = (a, b, lo, hi) => b > lo - CLR && a < hi + CLR;
+    if (hit(x0, x1, Math.min(...lanes), Math.max(...lanes))) {
+      const reach = Math.ceil(spd * 2 * JUMP_V / GRAVITY / ROW) + 2;
+      for (let j = i - reach; j <= i + reach; j++) {
+        const r = this.rows.get(j);
+        if (!r || !r.floor.some(p => r.lane > p[0] && r.lane < p[1])) return null;
+        if (r.hazards.some(h => hit(h.x0, h.x1, r.lane, r.lane))) return null;
+      }
+    }
+    return { i, x0, x1, s: row.s0 + ROW / 2 };
+  }
+
+  // The bolt has landed: a strip of fire, the same size to hit as a strip of spikes.
+  ignite({ i, x0, x1, s }) {
+    const row = this.rows.get(i);
+    if (!row) return;
+    row.fires.push({ x0, x1, s });
+    row.hazards.push({ ...spikeBox(x0, x1, s), fire: true });
+    this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
+    row.neon[row.neon.length - 1].keep = true;
+    this.version++;
+  }
+
   clearSpikes(row) {
     if (!row.hazards.length) return;
-    row.hazards = []; row.spikes = [];
+    row.hazards = []; row.spikes = []; row.fires = [];
     row.neon = row.neon.filter(o => !o.keep);   // their red line
     this.version++;
   }
@@ -776,6 +818,6 @@ export class Track {
     if (!this.chance(p)) return;
     const x = cx + (this.chance(0.5) ? 1 : -1) * this.r(14, 70);
     this.shape(row, 'obelisk', x, row.s0 + this.r(0, ROW), -12, this.r(17, 44), this.r(2.5, 6), this.chance(0.5) ? C.magenta : C.cyan,
-      { yaw: this.r(-0.5, 0.5), lean: this.r(-0.07, 0.07) });
+      { yaw: this.r(-0.5, 0.5), lean: this.r(-0.07, 0.07), sea: true });
   }
 }

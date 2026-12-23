@@ -205,6 +205,26 @@ export class Synth {
     }
   }
 
+  // near: 1 on the track ahead, less for far-off rumbles
+  thunder(near) {
+    if (!this.ctx) return;
+    const t = this.now() + (1 - near) * 0.5, dur = 1.1 + (1 - near) * 0.8;
+    const g = this.ctx.createGain(); this.env(g, t, 0.01 + (1 - near) * 0.15, 0.25 + near * 0.55, dur);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(300 + near * 5000, t); lp.frequency.exponentialRampToValueAtTime(90, t + dur);
+    lp.connect(g); g.connect(this.sfx);
+    this.noiseSrc(t, Math.min(1.9, dur)).connect(lp);
+  }
+
+  // the crackle building before a bolt
+  charge(secs) {
+    if (!this.ctx) return;
+    const t = this.now(), g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13, t + secs); g.gain.setValueAtTime(0.0001, t + secs + 0.01);
+    g.connect(this.sfx);
+    const o = this.osc('sawtooth', 180, t, secs, g); o.frequency.exponentialRampToValueAtTime(1500, t + secs);
+  }
+
   // a sour drop when a crystal gets away
   miss() {
     if (!this.ctx) return;

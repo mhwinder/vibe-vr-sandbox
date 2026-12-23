@@ -2,7 +2,7 @@
 // Bump BUILD on each change you want to test on the Quest.
 // Track generation numbers (speeds, gaps, densities) live at the top of track.js.
 
-export const BUILD = '2026-12-23 · v0.3';
+export const BUILD = '2026-12-23 · v0.4';
 
 export const PLAYER = {
   halfWidth: 0.42,    // collision box, metres
@@ -47,6 +47,15 @@ export const VR = {
 };
 
 export const OCEAN = { y: -6, flooded: -2.3 };   // its level, outside and in the grotto
+
+// Weather. Haze: how far you can see, in seconds at your speed (never less than hazeMin metres).
+// Storm: bolts land `ahead` seconds in front of you, after a warning glow of `warn` seconds.
+export const SKY = {
+  hazeSecs: 3, hazeMin: 80,
+  stormAhead: 2.9, stormWarn: 0.75,
+  stormEvery: [1.1, 2.4],   // seconds between bolts on the track
+  stormFar: [0.7, 2.2],     // and between harmless ones in the distance
+};
 
 export const VIEW = {
   aheadRows: 60,      // rows of track drawn ahead (4 m each)
