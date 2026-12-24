@@ -171,8 +171,8 @@ export class Dash {
     this.unit = mw / DASH_MIN;
     this.canvas = document.createElement('canvas');
     this.g = this.canvas.getContext('2d');
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
-    this.mesh.renderOrder = 999;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
+    this.mesh.renderOrder = 999;   // it's within reach, so it does depth-test: your hands pass in front
     this.mesh.frustumCulled = false;
     this.key = '';
     this.wait = 0;
@@ -191,7 +191,8 @@ export class Dash {
     this.mesh.scale.set(w * this.unit, DASH_H * this.unit, 1);
   }
 
-  // gauges: [{ label, v: 0..1, color, note }]. Redraws at most 15 times a second.
+  // gauges: [{ label, v: 0..1, color, note, parts }]; parts divides the bar into that many.
+  // Redraws at most 15 times a second.
   draw(dt, score, stats, gauges) {
     this.wait -= dt;
     const key = [score, stats, ...gauges.map(b => `${b.label}${b.v.toFixed(2)}${b.color}${b.note}`)].join('|');
@@ -221,6 +222,11 @@ export class Dash {
       g.fillStyle = 'rgba(255, 255, 255, 0.12)'; g.fillRect(x, y, bw, 36);
       g.fillStyle = b.color; g.fillRect(x, y, bw * Math.max(0, Math.min(1, b.v)), 36);
       g.strokeStyle = b.color; g.lineWidth = 3; g.strokeRect(x, y, bw, 36);
+      for (let k = 1; k < (b.parts || 1); k++) {
+        const px = x + bw * k / b.parts;
+        g.fillStyle = '#08040e'; g.fillRect(px - 4, y, 8, 36);
+        g.fillStyle = b.color; g.fillRect(px - 1, y, 2, 36);
+      }
     });
     this.tex.needsUpdate = true;
   }

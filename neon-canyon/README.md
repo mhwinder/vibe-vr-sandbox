@@ -44,13 +44,19 @@ then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
 - Hitting a face head on ends the run. A face you clip by less than 38 cm only nudges you
   aside, and a ledge you clip by less than 45 cm pops you up onto it.
 - Spikes and lightning fires end the run, and so does falling off the track.
-- **Vibe.** A gauge that starts full. Every cyan crystal you let go by costs 20%, every crystal
-  you collect gives some back (cyan and green 10%, gold 25%), and at zero you're out. The music
-  goes muffled as it runs down. Cyan crystals are always on the safe lane.
-- **Boost.** Three green crystals fill the gauge, then you fire it when you like: 4 seconds at
-  1.5× speed, smashing through columns and spikes and gliding over gaps. You're steered round
-  walls, and missed crystals don't count. The shield holds until you're back at normal speed
-  with floor in front, then goes off as a shockwave that clears the next second of pillars and spikes.
+- **Vibe.** A gauge that starts full and is always draining: 1% a second at the start, rising to
+  2% at top speed, where crystals also come faster. Every cyan crystal you let go by costs another
+  20%, every crystal you collect gives some back (cyan and green 10%, gold 25%), and at zero you're
+  out. The music goes muffled as it runs down. Cyan crystals are always on the safe lane.
+- **Boost.** Green crystals fill the gauge, up to three. Fire it whenever there's one or more in it,
+  and it uses them all: 1 second for one crystal, 2.3 for two, 4 for three. You go at 1.5× speed,
+  smash through columns and spikes and glide over gaps. You're steered round walls, and your vibe
+  is safe: no drain, and missed crystals don't count. The shield holds until you're back at normal
+  speed with floor in front, then goes off as a shockwave that clears the pillars and spikes just
+  ahead (1.1 seconds' worth after a full boost).
+- **Saving up pays.** Small boosts also slow down faster and have a shorter shockwave, so the track
+  you cover shielded scales the same way: a full boost gets you 3.9 times as far as a single, at
+  the start (112 m against 28) and at top speed (278 m against 71).
 - Score is metres travelled plus crystals: 100 each, 250 for gold, and a multiplier (up to ×5)
   that climbs every 4 crystals and resets when you miss a cyan one.
 - About 13 crystals per km: 8 cyan, 3 green, 2–3 gold. Missing green or gold ones is free.
@@ -159,13 +165,16 @@ the cyber forest are the heaviest).
 
 - Standing, `local-floor`. You ride a hover sled. The rig moves you; your head is free.
 - **Lean to strafe:** your head's sideways offset from where it was when the run started
-  (7 cm dead zone, full strafe at 25 cm). B / Y re-centres.
+  (7 cm dead zone, full strafe at 25 cm). B / Y re-centres it, and the dashboard.
 - **Hop to jump:** your head rising faster than 1.1 m/s.
-- **Squeeze a grip** to boost.
+- **Squeeze a grip** to boost, with one or more green crystals in the gauge.
 - **Punch crystals:** neon rings on your hands collect any crystal within 40 cm.
 - Both options are checkboxes on the start card, saved in `localStorage`.
-- Haptics on jumps, bumps, landings, crystals and crashes. A dashboard panel below your gaze
-  has the score and gauges and widens to fit the numbers, and a message board ahead for sector banners and game over.
+- Haptics on jumps, bumps, landings, crystals and crashes. A message board ahead shows sector
+  banners and game over.
+- **The dashboard** has the score and gauges and widens to fit the numbers. It sits close and low,
+  85 cm from your eyes and 42° down, at the bottom edge of your view when you look straight ahead.
+  It's placed from your own height and spot when a run starts (`VR.dashDown`, `dashAway`, `dashWidth`).
 
 ## Code
 
@@ -201,7 +210,7 @@ repeat every 400 m, so the shift doesn't show.
 | `?sector=N` | Start at sector N (the start card has a list too). These runs don't set a best |
 | `?around=X` | Hold one set of surroundings: `sea`, `spikes`, `forest` or `reef`. Also on the start card; sets no best |
 | `?weather=X` | Hold one kind of weather: `clear`, `haze` or `storm`. Same |
-| `?auto` | Autopilot along the safe lane, firing boosts (`?auto=noboost`: never) |
+| `?auto` | Autopilot along the safe lane, firing full boosts (`?auto=1` or `2`: with that many crystals, `?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
 | `?fb=0.8` | Render VR at 80% resolution |
 
@@ -213,3 +222,8 @@ repeat every 400 m, so the shift doesn't show.
 without boosts. With them, 20 did: a boost can leave you on the gorge's other ledge, where the
 autopilot doesn't dodge. In 200 non-stop storm runs of 45 s, 7 ended in a fire: each had open floor
 beside it, and the autopilot clipped the edge.
+
+The vibe drain was set with an autopilot that skips crystals at random (12 seeds, 200 s each).
+Missing 15% of them, about half the runs were still going at 5.5 km. Missing 30%, the typical run
+ended at 3 km, and missing half, under 1 km. It fired 547 one-crystal boosts over 232 km without
+dying.

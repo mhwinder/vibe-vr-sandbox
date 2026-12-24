@@ -48,6 +48,15 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon v0.5, the dashboard, draining vibe and boosts at any level (numbers in
+      `neon-canyon/src/config.js`):
+      - Dashboard: now 85 cm from your eyes and 42° down. Low enough, near enough, still readable at
+        a glance? Dials: `VR.dashDown`, `dashAway`, `dashWidth`. B / Y puts it back in front of you.
+      - Vibe drain (`VIBE.drain`, 1% a second rising to 2% at top speed): too slow, or too harsh on
+        top of the 20% for a missed cyan crystal?
+      - Boost (`BOOST.time`: 1, 2.3 and 4 seconds): is a one-crystal boost worth firing, and is
+        saving up worth it? Does the shorter shockwave after a small one (`BOOST.clear`) leave
+        you enough time? Does the grip ever fire one by accident, now that one crystal is enough?
 - [ ] **[You]** Neon Canyon v0.4, surroundings and weather (hold one with "around" and "weather" on
       the start card; numbers in `neon-canyon/src/config.js`, `SKY`):
       - Storm: bolts land just over 2 seconds ahead of you (`stormAhead` less `stormWarn`). Enough
@@ -66,12 +75,10 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         which side is about to run out?
       - Ashen Canyon: deep enough now? (`highWall` heights in track.js.) Obelisks: right shape?
 - [ ] **[You]** Neon Canyon v0.2 (numbers in `neon-canyon/src/config.js`, `VIBE` and `BOOST`):
-      - Vibe: is losing 20% per missed cyan crystal and gaining 10% back fair, or too hard or soft?
       - Boost: is 1.5× speed (up to 216 km/h) comfortable in the headset? Does being steered round
-        the walls feel OK? Does the grip ever fire it by accident?
+        the walls feel OK?
       - The hue cycles (`CYCLE_HUES` in track.js): any colours to swap out? The first change is at
         6 km. Can you always tell crystals from the scenery?
-      - The dashboard: readable, and in the right place?
 - [ ] **[You]** Neon Canyon, first runs (numbers in `neon-canyon/src/config.js` and the top of
       `neon-canyon/src/track.js`):
       - Speed and comfort: it starts at 61 km/h and climbs to 144 km/h by ~6 km
@@ -85,7 +92,7 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
       - Head-on vs glancing: do crashes feel fair? (`PLAYER.glance`, `PLAYER.mantle`.)
       - The look: is the glitter sand sparkly enough (or too noisy) in the headset? Readability
         of columns, the cyan-outlined wall steps, spikes and gap edges at speed.
-      - Punching crystals with your hands, and the dashboard panel's placement (below your gaze).
+      - Punching crystals with your hands.
       - Frame rate: `?stats` (desktop) / try `?fb=0.8` if it drops below 72.
 - [ ] **[You]** The full loop: hub → ENTER VR → card → intro → Launch → Neon Racer → back.
 - [ ] **[You]** The resumes in VR (Mike's, Steph's and the 2023 one): readable when pulled in?

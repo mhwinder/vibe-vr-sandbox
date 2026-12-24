@@ -232,10 +232,11 @@ export class Synth {
     const o = this.osc('triangle', 330, t, 0.35, g); o.frequency.exponentialRampToValueAtTime(140, t + 0.28);
   }
 
-  boostReady() {
+  // full: how full the boost gauge is, 0 to 1. A rising chime, all of it when it's full.
+  boostReady(full) {
     if (!this.ctx) return;
-    const t = this.now();
-    [76, 83, 88].forEach((m, k) => {
+    const t = this.now(), notes = [76, 83, 88];
+    notes.slice(0, Math.ceil(notes.length * full)).forEach((m, k) => {
       const g = this.ctx.createGain(); this.env(g, t + k * 0.07, 0.004, 0.2, 0.3);
       g.connect(this.sfx); g.connect(this.echo);
       this.osc('square', mtof(m), t + k * 0.07, 0.35, g);

@@ -1,7 +1,7 @@
 // NEON CANYON: bootstrap, physics and the frame loop.
 import * as THREE from 'three';
 import { BUILD, PLAYER, VIBE, BOOST, OCEAN, SKY, VR, VIEW } from './config.js';
-import { Track, ROW, STRAFE, GENS, SECTION_LEN, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
+import { Track, ROW, STRAFE, GENS, SECTION_LEN, SPEED, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
 import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, AIR, hueFog } from './world.js';
 import { Variety, SURROUNDINGS, WEATHER } from './vary.js';
 import { SEA_ABOVE } from './surroundings.js';
@@ -16,6 +16,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
 const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fire: 'BURNED', vibe: 'OUT OF VIBE' };
+const FULL = BOOST.time.length;   // boost crystals the gauge holds
 const _glow = new THREE.Color(0x0b7f96);
 const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 const mod1 = v => ((v % 1) + 1) % 1;
@@ -86,10 +87,8 @@ class Game {
     this.gloves = [makeGlove(C.cyan), makeGlove(C.magenta)];
     this.audio = new Synth();
 
-    // VR panels: a dashboard below your gaze and a message board ahead
-    this.hud = new Dash(1.1);
-    this.hud.mesh.position.set(0, 0.92, -1.5);
-    this.hud.mesh.rotation.x = -0.5;
+    // VR panels: a dashboard close by and low down (see recentre), and a message board ahead
+    this.hud = new Dash(VR.dashWidth);
     this.msg = new Panel(1024, 560, 2.2, 1.2);
     this.msg.mesh.position.set(0, 1.7, -3.4);
     this.rig.add(this.hud.mesh); this.rig.add(this.msg.mesh);
@@ -107,7 +106,7 @@ class Game {
     this.last = performance.now();
     this.paused = false;
     this.auto = params.has('auto');
-    this.autoBoost = params.get('auto') !== 'noboost';
+    this.autoBoost = params.get('auto') === 'noboost' ? Infinity : clamp(parseInt(params.get('auto'), 10) || FULL, 1, FULL);
     this.state = 'ready';
     this.head = { prevY: null, vy: 0, baseY: 1.6, zeroX: 0, cd: 0 };
     this.camX = 0;
@@ -232,7 +231,8 @@ class Game {
     this.P = { s: 1, x: 0, y: 0, vx: 0, vy: 0, speed: 0, grounded: true, coyote: 0, jumpBuf: 0, bumpCd: 0, wallT: 1, airT: 0 };
     this.crystals = 0; this.bonus = 0; this.combo = 0; this.missed = 0;
     this.vibe = 100;
-    this.charge = 0;        // boost crystals banked, up to BOOST.fill
+    this.charge = 0;        // boost crystals banked, up to FULL
+    this.size = 0;          // the last boost's place in BOOST's lists: crystals used, less one
     this.boostT = 0;        // seconds of boost left
     this.shield = false;    // smashing and gliding: the boost, plus a moment to come down safely
     this.sector = 0;
@@ -263,9 +263,18 @@ class Game {
     this.state = 'run';
     this.P.speed = speedAt(this.P.s) * 0.7;
     this.audio.drums = true; this.audio.level = this.sector;
-    this.head.zeroX = this.camera.position.x;
+    this.recentre();
     this.showBanner(`SECTOR ${this.sector + 1} · ${this.vary.title(this.sector)}`);
     this.setOverMsg(null);
+  }
+
+  // Where you're standing now is the middle: for leaning, and for the dashboard, which is close
+  // enough that it has to be set from your own height and spot.
+  recentre() {
+    const p = this.camera.position, a = VR.dashDown * Math.PI / 180;
+    this.head.zeroX = p.x;
+    this.hud.mesh.position.set(p.x, p.y - VR.dashAway * Math.sin(a), p.z - VR.dashAway * Math.cos(a));
+    this.hud.mesh.rotation.x = -a;
   }
 
   // Turns the whole world's colours. hueT is where it's heading; tickHue eases it there.
@@ -402,13 +411,15 @@ class Game {
 
   // ── boost ───────────────────────────────────────────────────────────────────
 
-  get boostReady() { return this.charge >= BOOST.fill && !this.shield; }
+  // One crystal is enough. A boost uses all you have, and more make it last disproportionately longer.
+  get boostReady() { return this.charge > 0 && !this.shield; }
 
   fireBoost() {
     const P = this.P;
     if (!this.boostReady || P.y < -0.5) return;
+    this.size = this.charge - 1;
     this.charge = 0;
-    this.boostT = BOOST.time;
+    this.boostT = BOOST.time[this.size];
     this.shield = true;
     P.y = Math.max(0, P.y);
     this.audio.boost();
@@ -442,7 +453,7 @@ class Game {
   // The end of a boost: a shockwave clears the pillars and spikes from the next stretch, so you
   // always get time to take the controls back.
   shockwave() {
-    const P = this.P, last = Math.floor((P.s + P.speed * BOOST.clear) / ROW);
+    const P = this.P, last = Math.floor((P.s + P.speed * BOOST.clear[this.size]) / ROW);
     for (let i = Math.floor((P.s - HD) / ROW); i <= last; i++) {
       const row = this.track.rows.get(i);
       if (!row) continue;
@@ -493,13 +504,25 @@ class Game {
 
   // ── crystals ────────────────────────────────────────────────────────────────
 
+  loseVibe(n) {
+    this.vibe = Math.max(0, this.vibe - n);
+    if (this.vibe <= 0) this.die('vibe');
+  }
+
+  // Vibe runs down all the time, except while you're boosting.
+  tickVibe(dt) {
+    if (this.shield) return;
+    const [slow, fast] = VIBE.drain, k = (speedAt(this.P.s) - SPEED.min) / (SPEED.max - SPEED.min);
+    this.loseVibe((slow + (fast - slow) * k) * dt);
+  }
+
   miss(c) {
     c.missed = true;
     if (c.kind !== 'cyan' || this.shield) return;
     this.missed++;
     this.combo = 0;
-    this.vibe = Math.max(0, this.vibe - VIBE.miss);
-    if (this.vibe <= 0) { this.die('vibe'); return; }
+    this.loseVibe(VIBE.miss);
+    if (this.state !== 'run') return;
     this.audio.miss();
     this.flash.hit(C.purple, 0.16);
     this.input.pulse(0.5, 90);
@@ -511,9 +534,9 @@ class Game {
     this.bonus += (c.kind === 'gold' ? 250 : 100) * this.mult();
     this.combo++;
     this.vibe = Math.min(100, this.vibe + VIBE[c.kind]);
-    if (c.kind === 'boost' && this.charge < BOOST.fill) {
+    if (c.kind === 'boost' && this.charge < FULL) {
       this.charge++;
-      if (this.charge === BOOST.fill) this.audio.boostReady();
+      this.audio.boostReady(this.charge / FULL);
     }
     this.audio.crystal(this.combo, c.kind === 'gold');
     this.flash.hit(c.c, 0.08);
@@ -544,11 +567,11 @@ class Game {
     }
   }
 
-  // ?auto: follows the generator's safe lane, jumps gaps and spike rows, and fires every boost
-  // (?auto=noboost doesn't). For soak tests.
+  // ?auto: follows the generator's safe lane, jumps gaps and spike rows, and fires full boosts
+  // (?auto=1 or 2: with that many crystals, ?auto=noboost: never). For soak tests.
   autopilot() {
     const P = this.P;
-    if (this.autoBoost) this.fireBoost();
+    if (this.charge >= this.autoBoost) this.fireBoost();
     const ahead = this.track.rows.get(Math.floor((P.s + 3) / ROW));
     let lane = ahead ? ahead.lane : P.x;
     // on another piece of floor from the lane: jump over if it's near enough, or wait for a way across
@@ -605,7 +628,7 @@ class Game {
     const boosting = this.boostT > 0;
     const target = speedAt(P.s) * (boosting ? BOOST.speed : 1);
     P.speed = P.speed < target ? Math.min(target, P.speed + (boosting ? BOOST.up : PLAYER.recover) * dt)
-      : Math.max(target, P.speed - BOOST.down * dt);
+      : Math.max(target, P.speed - BOOST.down[this.size] * dt);
     P.bumpCd -= dt;
     P.wallT = (P.wallT ?? 1) + dt;
     P.coyote = P.grounded ? PLAYER.coyote : P.coyote - dt;
@@ -619,6 +642,7 @@ class Game {
     const n = Math.max(1, Math.ceil(P.speed * dt / 0.25));
     for (let i = 0; i < n && this.state === 'run'; i++) this.step(dt / n);
     if (this.state === 'run') this.crystalsNear(from);
+    if (this.state === 'run') this.tickVibe(dt);
     this.tickStorm(dt);
 
     const sec = sectorOf(P.s);
@@ -648,7 +672,7 @@ class Game {
     else if (this.state === 'over' && this.overT > 0.6 && go) this.start();
     if (this.state === 'run' && (inp.keyPressed('Escape') || inp.keyPressed('KeyP'))) this.setPaused(!this.paused);
     if (inp.keyPressed('KeyM')) this.audio.setMuted(!this.audio.muted);
-    if (inp.right.bPressed || inp.left.bPressed) this.head.zeroX = this.camera.position.x;
+    if (inp.right.bPressed || inp.left.bPressed) this.recentre();
 
     this.update(dt);
     this.tickHue(dt);
@@ -745,9 +769,13 @@ class Game {
     const xr = this.xr, touch = document.body.classList.contains('touch');
     const low = this.vibe <= VIBE.low;
     const vibe = { label: 'VIBE', v: this.vibe / 100, color: low ? (blink ? '#ff1f4b' : '#ff8a9e') : '#00f0ff', note: `${Math.round(this.vibe)}%` };
-    const boost = { label: 'BOOST', v: this.charge / BOOST.fill, color: '#4dff5a', note: `${this.charge}/${BOOST.fill}` };
-    if (this.shield) { boost.v = this.boostT / BOOST.time; boost.note = 'GO!'; }
-    else if (this.boostReady) { boost.note = xr ? 'SQUEEZE GRIP' : touch ? 'TAP ⚡' : 'SHIFT'; if (blink) boost.color = '#e8ffe0'; }
+    // the boost bar is in thirds, one a crystal, and says how long a boost you'd get right now
+    const boost = { label: 'BOOST', v: this.charge / FULL, color: '#4dff5a', note: `${this.charge}/${FULL}`, parts: FULL };
+    if (this.shield) { boost.v = this.boostT / BOOST.time[this.size] * (this.size + 1) / FULL; boost.note = 'GO!'; }
+    else if (this.boostReady) {
+      boost.note = `${xr ? 'GRIP' : touch ? '⚡' : 'SHIFT'}: ${BOOST.time[this.charge - 1]} s`;
+      if (this.charge === FULL && blink) boost.color = '#e8ffe0';
+    }
     return [vibe, boost];
   }
 
@@ -775,7 +803,7 @@ class Game {
     if (this.hud.mesh.visible) this.hud.draw(dt, pts, stats, gauges);
 
     let lines = null;
-    if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Grab cyan crystals to keep your vibe', '3 green ones: squeeze a grip to BOOST', 'B / Y: re-centre lean'];
+    if (this.state === 'ready') lines = ['# NEON CANYON', 'Pull a trigger to run', 'Stick or lean: strafe', 'Trigger / A / X or hop: jump', 'Your vibe drains: grab cyan crystals', 'Squeeze a grip: BOOST. 3 greens = 4×', 'B / Y: re-centre'];
     else if (this.state === 'over') {
       const why = this.why();
       lines = [`# ${why}`, `${sc.toLocaleString()} pts · ${Math.floor(P.s)} m`, `${this.crystals} crystals`, this.newBest ? 'NEW BEST!' : `best ${this.best.toLocaleString()}`, 'Pull a trigger to run again'];
@@ -798,6 +826,7 @@ class Game {
     const status = document.getElementById('xr-status');
     document.getElementById('build').textContent = BUILD;
     this.gaugeEls = [...document.querySelectorAll('#gauges .gauge')];
+    this.gaugeEls[1].style.setProperty('--parts', FULL);
     const hop = document.getElementById('opt-hop'), lean = document.getElementById('opt-lean');
     hop.checked = this.opts.hop; lean.checked = this.opts.lean;
     const save = () => { this.opts.hop = hop.checked; this.opts.lean = lean.checked; localStorage.setItem('neon-canyon-opts', JSON.stringify(this.opts)); };

@@ -17,7 +17,8 @@ export const FLOOR_Y0 = -10;    // bottom of the floor slabs (they rise out of t
 const CLR = 1.4;                // half-width kept clear around the safe lane
 
 export function difficulty(dist) { return Math.min(1, Math.max(0, dist) / 7000); }
-export function speedAt(dist) { return Math.min(40, 17 + Math.max(0, dist) * 0.004); }
+export const SPEED = { min: 17, max: 40, climb: 0.004 };   // m/s, and m/s gained per metre
+export function speedAt(dist) { return Math.min(SPEED.max, SPEED.min + Math.max(0, dist) * SPEED.climb); }
 
 export const C = {
   cyan: 0x00f0ff,

@@ -2,7 +2,7 @@
 // Bump BUILD on each change you want to test on the Quest.
 // Track generation numbers (speeds, gaps, densities) live at the top of track.js.
 
-export const BUILD = '2026-12-23 · v0.4';
+export const BUILD = '2026-12-24 · v0.5';
 
 export const PLAYER = {
   halfWidth: 0.42,    // collision box, metres
@@ -18,8 +18,10 @@ export const PLAYER = {
   deathDrop: 0.8,     // this far above the cyber ocean's mean level, you're in it
 };
 
-// The vibe gauge (0 to 100). Letting a cyan crystal go by costs vibe, and at 0 the run is over.
+// The vibe gauge (0 to 100). It drains all the time, letting a cyan crystal go by costs more, and
+// at 0 the run is over. Nothing drains it during a boost.
 export const VIBE = {
+  drain: [1, 2],      // lost per second, at the starting speed and at top speed (crystals come faster there too)
   miss: 20,           // lost for each cyan crystal missed (gold and boost ones are free to miss)
   cyan: 10,           // gained per crystal
   gold: 25,
@@ -27,14 +29,17 @@ export const VIBE = {
   low: 40,            // at or below this the gauge flashes
 };
 
-// Boost: green crystals fill the gauge; when it's full, fire it. You go faster, smash through
-// columns and spikes, and glide over gaps, and missed crystals don't count.
+// Boost: green crystals fill the gauge, and you can fire it with one or more in it. It uses them
+// all. You go faster, smash through columns and spikes, and glide over gaps, and your vibe is safe.
+// The lists are for 1, 2 and 3 crystals (the gauge holds as many as `time` has numbers). Small
+// boosts also end quicker: you're shielded while you slow down, and with the same ending for all,
+// three small boosts protected as much track as a full one.
 export const BOOST = {
-  fill: 3,            // boost crystals to fill the gauge
-  time: 4,            // seconds
+  time: [1, 2.3, 4],  // seconds
   speed: 1.5,         // times the normal speed
-  clear: 1.1,         // seconds of track its closing shockwave clears of pillars and spikes
-  up: 60, down: 25,   // m/s^2 into and out of it
+  up: 60,             // m/s^2 into it,
+  down: [50, 35, 25], // and out of it
+  clear: [0.5, 0.8, 1.1],   // seconds of track its closing shockwave clears of pillars and spikes
 };
 
 export const VR = {
@@ -44,6 +49,9 @@ export const VR = {
   leanDead: 0.07,     // metres of lean ignored
   leanFull: 0.25,     // metres of lean for full strafe
   punchRadius: 0.4,   // grab crystals with your hands within this distance
+  dashDown: 42,       // the dashboard: degrees below eye level,
+  dashAway: 0.85,     // metres from your eyes,
+  dashWidth: 0.5,     // and metres wide
 };
 
 export const OCEAN = { y: -6, flooded: -2.3 };   // its level, outside and in the grotto

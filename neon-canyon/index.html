@@ -43,6 +43,9 @@
     .gauge { width: 170px; display: flex; flex-wrap: wrap; justify-content: space-between; }
     .gauge div { width: 100%; height: 12px; margin-top: 3px; border: 1px solid currentColor; background: rgba(10,6,16,0.5); }
     .gauge i { display: block; height: 100%; background: currentColor; }
+    .gauge.parts div { position: relative; }
+    .gauge.parts div::after { content: ''; position: absolute; inset: 0; --w: calc(100% / var(--parts, 3));
+      background: repeating-linear-gradient(to right, transparent 0 calc(var(--w) - 3px), #0a0610 calc(var(--w) - 3px) var(--w)); }
     #banner { position: fixed; left: 0; right: 0; top: 22%; text-align: center; font-size: 34px; letter-spacing: 0.22em; z-index: 6;
       color: #ff2bd6; text-shadow: 0 0 14px rgba(255,43,214,0.9); opacity: 0; pointer-events: none; }
     #banner.show { animation: banner 3s ease-out forwards; }
@@ -89,14 +92,16 @@
         <b>VR</b> or hop for real<br />
         <b>VR</b> punch crystals with your hands<br />
         <b>VR</b> squeeze a grip: boost<br />
-        <b>VR</b> B / Y re-centre your lean<br />
+        <b>VR</b> B / Y re-centre lean and dashboard<br />
         <b>A / D</b> or <b>← / →</b> strafe<br />
         <b>Space / W / ↑</b> jump · <b>Shift / E</b> boost<br />
         <b>Esc / P</b> pause · <b>M</b> mute<br />
         Side-swiping walls is fine. Head-on, spikes,
         falling in the ocean, or running out of vibe
-        ends the run. Missing cyan crystals costs vibe;
-        three green ones fill your boost.
+        ends the run. Your vibe is always draining: cyan
+        crystals top it up, and missing one costs more.
+        Green ones charge your boost. Fire it with one,
+        or save up: three last 4 times as long.
       </div>
       <a class="back" href="../" data-vr="back">← BACK TO HUB</a> · <a class="back" href="about.html">ABOUT</a>
     </div>
@@ -105,7 +110,7 @@
     <div id="stats"></div>
     <div id="gauges">
       <div class="gauge"><span></span><span></span><div><i></i></div></div>
-      <div class="gauge"><span></span><span></span><div><i></i></div></div>
+      <div class="gauge parts"><span></span><span></span><div><i></i></div></div>
     </div>
   </div>
   <div id="banner"></div>
