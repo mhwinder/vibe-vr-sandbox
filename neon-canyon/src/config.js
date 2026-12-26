@@ -2,7 +2,7 @@
 // Bump BUILD on each change you want to test on the Quest.
 // Track generation numbers (speeds, gaps, densities) live at the top of track.js.
 
-export const BUILD = '2026-12-24 · v0.5';
+export const BUILD = '2026-12-26 · v0.6';
 
 export const PLAYER = {
   halfWidth: 0.42,    // collision box, metres

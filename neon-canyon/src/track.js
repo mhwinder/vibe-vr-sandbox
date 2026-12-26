@@ -263,9 +263,9 @@ function caveShell(T, row, eL, eR, prevL, prevR, stepped, seaL = false, seaR = f
     T.sand(row, ...span(jut ? 0 : 1, 8), sea ? -7 : 0.3, H + 5, row.s0, row.s1, grayHex(T.r(0.1, 0.16)), false);
     for (let k = 0; k < 2; k++) {
       const w = T.r(3, 4.6), s = row.s0 + 1 + k * 2 + T.r(-0.6, 0.6);
-      T.cone(row, edge + side * (w * 0.5 + 0.05), s, sea ? -8 : -0.5, T.r(5, 12) + (sea ? 6 : 0), w, T.chance(0.18) ? C.purple : null);
+      T.cone(row, edge + side * (w * 0.5 + 0.05), s, sea ? -8 : -0.5, T.r(5, 12) + (sea ? 6 : 0), w, T.chance(0.18) ? C.purple : null, { part: 'foot', edge, side });
       const v = T.r(3, 5.5);
-      T.cone(row, edge + side * T.r(-2.4, 0.5), s, H + 1.5, -T.r(3.5, H + 1.5 - CAVE_CLEAR), v, T.chance(0.15) ? C.magenta : null);
+      T.cone(row, edge + side * T.r(-2.4, 0.5), s, H + 1.5, -T.r(3.5, H + 1.5 - CAVE_CLEAR), v, T.chance(0.15) ? C.magenta : null, { part: 'drape' });
     }
     if (jut) {
       T.neon(row, edge - 0.05, edge + 0.05, 0, 5.6, row.s0 - 0.05, row.s0 + 0.05, C.cyan);
@@ -277,12 +277,12 @@ function caveShell(T, row, eL, eR, prevL, prevR, stepped, seaL = false, seaR = f
     T.sand(row, x0 - 0.01, x1 + 0.01, H + T.r(-0.5, 0.8), H + 5, row.s0, row.s1, grayHex(T.r(0.07, 0.13)), false);
   }
   // a lumpy roof
-  for (let k = 0; k < 3; k++) T.cone(row, T.r(eL, eR), T.r(row.s0, row.s1), H + 1.2, -T.r(2, 4), T.r(4, 6.5), null);
+  for (let k = 0; k < 3; k++) T.cone(row, T.r(eL, eR), T.r(row.s0, row.s1), H + 1.2, -T.r(2, 4), T.r(4, 6.5), null, { part: 'lump' });
   // Stalactites. Their tips stay CAVE_CLEAR up, well above a standing player's head mid-jump.
   const n = T.ri(1, 3);
   for (let k = 0; k < n; k++) {
     const len = T.r(1.5, H - CAVE_CLEAR);
-    T.cone(row, T.r(eL + 0.3, eR - 0.3), T.r(row.s0 + 0.5, row.s1 - 0.5), H + 1, -(len + 1), T.r(0.9, 2.2), T.chance(0.6) ? C.purple : C.cyanDim);
+    T.cone(row, T.r(eL + 0.3, eR - 0.3), T.r(row.s0 + 0.5, row.s1 - 0.5), H + 1, -(len + 1), T.r(0.9, 2.2), T.chance(0.6) ? C.purple : C.cyanDim, { part: 'tip' });
   }
   return H;
 }
@@ -519,12 +519,14 @@ export function hueOf(idx) {
 // ---------------------------------------------------------------------------
 
 export class Track {
-  constructor(seed) {
+  // lookOf: what the cave in a sector is made of (it only changes how it's drawn)
+  constructor(seed, lookOf = () => 'rock') {
+    this.lookOf = lookOf;
     this.rng = mulberry32(seed);
     this.rows = new Map();
     this.next = -4;   // a short runway behind the start
     this.version = 0;
-    this.caves = [];   // { s0, s1, x0, x1 }: where each cave starts and ends, for its cliff faces
+    this.caves = [];   // { s0, s1, x0, x1, look }: where each cave starts and ends, for its cliff faces
     this.st = {
       cx: 0, w: 13, eL: -6.5, eR: 6.5,
       lane: 0, laneT: 0, laneTimer: 0,
@@ -556,7 +558,7 @@ export class Track {
       st.rowInSec = 0;
       st.cool = Math.max(st.cool, 5);
       st.fork = null;
-      if (st.gen.cave) this.caves.push({ s0: dist, s1: dist + SECTION_LEN, x0: st.cx, x1: null, flooded: !!st.gen.flooded });
+      if (st.gen.cave) this.caves.push({ s0: dist, s1: dist + SECTION_LEN, x0: st.cx, x1: null, flooded: !!st.gen.flooded, look: this.lookOf(sec) });
     }
     const row = {
       i, s0: dist, s1: dist + ROW,
@@ -564,6 +566,7 @@ export class Track {
     };
     st.gen.row(this, row, d, spd);
     row.cx = st.cx; row.cave = !!st.gen.cave; row.open = !!st.gen.open; row.sec = sec;
+    row.look = row.cave ? this.caves[this.caves.length - 1].look : 'rock';
     if (row.cave && st.rowInSec === SECTION_ROWS - 1) this.caves[this.caves.length - 1].x1 = st.cx;
     row.eL = st.eL; row.eR = st.eR; row.walls = !!st.gen.walls;
     row.lane = st.lane;   // where the guaranteed-safe path is at the end of this row
@@ -727,7 +730,9 @@ export class Track {
     row.shapes.push(o);
     return o;
   }
-  cone(row, x, s, y, h, w, n) { return this.shape(row, 'cone', x, s, y, h, w, n, { yaw: this.r(0, 6.28), c: grayHex(this.r(0.09, 0.16)) }); }
+  // part: what it is to a cave ('foot' of a wall, 'drape' down one, 'lump' or 'tip' on the roof), for
+  // caves that aren't made of rock. Without one, it's an obstacle or stands in the sea.
+  cone(row, x, s, y, h, w, n, extra) { return this.shape(row, 'cone', x, s, y, h, w, n, { yaw: this.r(0, 6.28), c: grayHex(this.r(0.09, 0.16)), ...extra }); }
 
   // The box you hit. Its `column` is the shapes to clear away when a boost smashes it.
   obstacle(row, x, s, size, y0, y1, shapes) {

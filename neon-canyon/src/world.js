@@ -1,8 +1,9 @@
 // Look of the world: glitter-sand material, the cyber ocean, the synth sky, and the
 // instanced meshes that draw the track.
 import * as THREE from 'three';
-import { FLOOR_Y0 } from './track.js';
+import { FLOOR_Y0, C } from './track.js';
 import { Surroundings } from './surroundings.js';
+import { CAVE, CAVE_GLSL, CAVE_PAINT, LAVA_SEA, caveUniforms, circuitGeos, circuitPart, setCave } from './caves.js';
 
 // World-space patterns (sand texture, ocean waves, strata) all repeat every 400 m along z,
 // so shifting the world origin back by 400 m (see VIEW.rebase) is invisible.
@@ -21,9 +22,16 @@ export const TIME = { value: 0 };
 // ABYSS.z: how much (0 over the open sea).
 export const ABYSS = { value: new THREE.Vector3(-12, -50, 0) };
 export const ABYSS_COL = { value: new THREE.Color() };
+// The canopy, the same thing upwards: from ABOVE.x to ABOVE.y everything fades into ABOVE_COL
+// (written as final colour, like the fog, so trees and sky dissolve into the same murk).
+export const ABOVE = { value: new THREE.Vector3(24, 60, 0) };
+export const ABOVE_COL = { value: new THREE.Vector3() };
+// y: height. Goes after the fog.
+export const ABOVE_GLSL = y => `#include <fog_fragment>
+      if (uAbove.z > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, hueShift(uAboveCol), uAbove.z * smoothstep(uAbove.x, uAbove.y, ${y}));`;
 // The air: x haze, y undersea, z lightning flash, w storm clouds, each 0 to 1.
 export const AIR = { value: new THREE.Vector4() };
-const HUE_GLSL = /* glsl */`
+export const HUE_GLSL = /* glsl */`
   uniform float uHue;
   vec3 hueShift(vec3 c) {
     if (uHue == 0.0) return c;
@@ -36,13 +44,15 @@ const HUE_GLSL = /* glsl */`
   }
 `;
 // The fog and clear colour, turned the same way (in sRGB, like the sky).
-const _hsl = {}, _a = new THREE.Color(), _b = new THREE.Color(), REEF_HEX = 0x07304a, FLASH_HEX = 0x6a5c9a;
+const _hsl = {}, _a = new THREE.Color(), _b = new THREE.Color(), REEF_HEX = 0x07304a, FLASH_HEX = 0x6a5c9a, WOOD_HEX = 0x0c2420;
 // The fog's colour before the hue: purple dusk, or deep blue undersea, lit up by lightning.
 // Mixed as plain sRGB numbers, like the sky shader does, so the two match at the horizon.
 export const HORIZON = { value: new THREE.Vector3() };
 const raw = (c, hex) => c.setHex(hex, THREE.LinearSRGBColorSpace);
-export function hueFog(color, turns) {
-  raw(_a, FOG_HEX).lerp(raw(_b, REEF_HEX), AIR.value.y).lerp(raw(_b, FLASH_HEX), AIR.value.z * 0.45);
+// air.wood: how much forest mist, 0 to 1. air.cave, air.k: the light of a lava or circuit cave, and how deep in it you are.
+export function hueFog(color, turns, air) {
+  raw(_a, FOG_HEX).lerp(raw(_b, WOOD_HEX), air.wood).lerp(raw(_b, REEF_HEX), AIR.value.y).lerp(raw(_b, FLASH_HEX), AIR.value.z * 0.45);
+  if (air.cave) _a.lerp(raw(_b, air.cave.fog), air.k);
   HORIZON.value.set(_a.r, _a.g, _a.b);
   color.setRGB(_a.r, _a.g, _a.b, THREE.SRGBColorSpace).getHSL(_hsl, THREE.SRGBColorSpace);
   return color.setHSL((_hsl.h + turns) % 1, _hsl.s, _hsl.l, THREE.SRGBColorSpace);
@@ -85,8 +95,12 @@ function makeSandTextures(renderer) {
   return { normal: mk(nd), rough: mk(rd) };
 }
 
-export function makeSandMaterial(renderer) {
-  const tex = makeSandTextures(renderer);
+// bark: the same, but furrowed up and down for tree trunks (which stand on their own y axis).
+export function makeSandMaterials(renderer) {
+  const tex = makeSandTextures(renderer), cave = caveUniforms(renderer);
+  return { sand: sandMaterial(tex, cave, false), bark: sandMaterial(tex, cave, true) };
+}
+function sandMaterial(tex, cave, bark) {
   const m = new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 1, metalness: 0.15,
     normalMap: tex.normal, normalScale: new THREE.Vector2(1.1, 1.1),
@@ -98,14 +112,16 @@ export function makeSandMaterial(renderer) {
     sh.uniforms.uTexScale = { value: TEX_SCALE };
     sh.uniforms.uHue = HUE; sh.uniforms.uFlood = FLOOD; sh.uniforms.uTime = TIME;
     sh.uniforms.uAbyss = ABYSS; sh.uniforms.uAbyssCol = ABYSS_COL;
-    sh.vertexShader = 'uniform float uTexScale;\nvarying vec3 vTpW;\nvarying vec3 vTpN;\n' +
+    sh.uniforms.uAbove = ABOVE; sh.uniforms.uAboveCol = ABOVE_COL;
+    Object.assign(sh.uniforms, cave);
+    sh.vertexShader = 'uniform float uTexScale;\nvarying vec3 vTpW;\nvarying vec3 vTpN;\nvarying vec3 vTpO;\n' +
       sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       vec4 tpP = vec4(position, 1.0);
       #ifdef USE_INSTANCING
         tpP = instanceMatrix * tpP;
       #endif
       tpP = modelMatrix * tpP;
-      vTpW = tpP.xyz; vTpN = normal;
+      vTpW = tpP.xyz; vTpN = normal; vTpO = position;
       vec3 tpA = abs(normal);
       // walls: ripples run horizontally, like wind-cut strata
       vec2 tpUv = (tpA.y > 0.5 ? tpP.xz : (tpA.x > 0.5 ? vec2(tpP.y * 2.0, tpP.z) : vec2(tpP.y * 2.0, tpP.x))) * uTexScale;
@@ -115,7 +131,7 @@ export function makeSandMaterial(renderer) {
       #ifdef USE_ROUGHNESSMAP
         vRoughnessMapUv = tpUv;
       #endif`);
-    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\nuniform float uFlood;\nuniform float uTime;\nuniform vec3 uAbyss;\nuniform vec3 uAbyssCol;\n' + HUE_GLSL +
+    sh.fragmentShader = 'varying vec3 vTpW;\nvarying vec3 vTpN;\nvarying vec3 vTpO;\nuniform float uFlood;\nuniform float uTime;\nuniform vec3 uAbyss;\nuniform vec3 uAbyssCol;\nuniform vec3 uAbove;\nuniform vec3 uAboveCol;\nuniform sampler2D uCircuitTex;\n' + HUE_GLSL + CAVE_GLSL +
       sh.fragmentShader.replace('#include <opaque_fragment>', `
       if (uFlood > 0.0) {
         // water light: a net of bright ripples (it repeats every 400 m, like everything else)
@@ -125,16 +141,26 @@ export function makeSandMaterial(renderer) {
         float lit = pow(net, 9.0) * 0.5 + 0.06;
         // on everything but the track's floor; fading as it climbs
         lit *= (1.0 - 0.88 * step(0.5, vTpN.y) * step(abs(vTpW.y), 0.3)) * (1.0 - 0.5 * smoothstep(0.0, 14.0, vTpW.y));
-        outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood;
+        outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood * (1.0 - cvIn * (uCave.z + 0.7 * uCave.w));
+        cvLava += vec3(0.5, 0.11, 0.01) * lit * uFlood * cvIn * uCave.z;
       }
+      outgoingLight += cvGlow;
       outgoingLight = mix(outgoingLight, uAbyssCol, uAbyss.z * smoothstep(uAbyss.x, uAbyss.y, vTpW.y));
       #include <opaque_fragment>
-      gl_FragColor.rgb = hueShift(gl_FragColor.rgb);`).replace('#include <color_fragment>', `#include <color_fragment>
+      gl_FragColor.rgb = hueShift(gl_FragColor.rgb) + cvLava;`)
+      .replace('#include <fog_fragment>', ABOVE_GLSL('vTpW.y'))
+      // circuit board is flat and a bit shiny
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor = mix(roughnessFactor, 0.55, cvBoard);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n      normal = normalize(mix(normal, nonPerturbedNormal, 0.9 * cvBoard));')
+      .replace('#include <color_fragment>', `#include <color_fragment>
       float tpVert = 1.0 - abs(vTpN.y);
       float tpStrata = 0.72 + 0.28 * sin(vTpW.y * 2.7 + sin(vTpW.x * 0.45 + vTpW.z * 0.31416) * 1.6) + 0.12 * sin(vTpW.y * 9.0);
-      diffuseColor.rgb *= mix(1.0, tpStrata, tpVert);`);
+      ${bark ? `// deep furrows, wandering a little as they climb
+      float tpA = atan(vTpO.z, vTpO.x), tpF = abs(sin(tpA * 13.0 + sin(vTpW.y * 0.31 + tpA * 3.0) * 0.9));
+      diffuseColor.rgb *= 0.22 + 1.1 * tpF * (0.75 + 0.25 * sin(vTpW.y * 1.7 + tpA * 9.0));` : 'diffuseColor.rgb *= mix(1.0, tpStrata, tpVert);'}
+      ${CAVE_PAINT}`);
   };
-  m.customProgramCacheKey = () => 'neon-canyon-sand';
+  m.customProgramCacheKey = () => 'neon-canyon-sand' + bark;
   return m;
 }
 
@@ -144,12 +170,12 @@ export function makeSandMaterial(renderer) {
 // live: takes the weather and the undersea light. (The copy used for reflections doesn't.)
 export function makeSkyMaterial(fog, live = false) {
   return new THREE.ShaderMaterial({
-    uniforms: { uHue: HUE, uTime: { value: 0 }, uAir: live ? AIR : { value: new THREE.Vector4() }, uHorizon: live ? HORIZON : { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR } },
+    uniforms: { uHue: HUE, uTime: { value: 0 }, uAir: live ? AIR : { value: new THREE.Vector4() }, uHorizon: live ? HORIZON : { value: new THREE.Vector3(((fog >> 16) & 255) / 255, ((fog >> 8) & 255) / 255, (fog & 255) / 255) }, uSun: { value: SUN_DIR }, uAbove: live ? ABOVE : { value: new THREE.Vector3() }, uAboveCol: ABOVE_COL },
     vertexShader: /* glsl */`
       varying vec3 vDir;
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: HUE_GLSL + /* glsl */`
-      uniform float uTime; uniform vec3 uHorizon; uniform vec3 uSun; uniform vec4 uAir;
+      uniform float uTime; uniform vec3 uHorizon; uniform vec3 uSun; uniform vec4 uAir; uniform vec3 uAbove; uniform vec3 uAboveCol;
       varying vec3 vDir;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main() {
@@ -192,6 +218,7 @@ export function makeSkyMaterial(fog, live = false) {
           float n = hash(floor(d * 140.0) + floor(uTime * 14.0));
           murk += (n - 0.5) * 0.05 * uAir.x * smoothstep(0.05, 0.25, h);
         }
+        col = mix(col, uAboveCol, uAbove.z * smoothstep(0.1, 0.5, h));   // the canopy closes over the sky
         col = mix(col, murk, max(uAir.x * mix(1.0, 0.8, smoothstep(0.1, 0.6, h)), uAir.y * 0.86));
         gl_FragColor = vec4(hueShift(col), 1.0);
       }`,
@@ -201,10 +228,11 @@ export function makeSkyMaterial(fog, live = false) {
 
 // ── Cyber ocean ───────────────────────────────────────────────────────────────
 const K = (Math.PI * 2 / 400).toFixed(8);
-export function makeOceanMaterial() {
+// clip: only draw it inside the cave (when the cave has a sea of its own, and there's none outside).
+export function makeOceanMaterial(renderer) {
   return new THREE.ShaderMaterial({
     // (merge copies its values, so the shared hue goes in after it)
-    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD },
+    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD, uClip: { value: 0 }, uCave: CAVE, uLavaTex: caveUniforms(renderer).uLavaTex },
     fog: true, side: THREE.DoubleSide,   // seen from below, undersea
     vertexShader: /* glsl */`
       uniform float uTime;
@@ -224,12 +252,13 @@ export function makeOceanMaterial() {
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: HUE_GLSL + /* glsl */`
-      uniform float uTime; uniform float uFlood; uniform vec3 uSun;
+    fragmentShader: HUE_GLSL + CAVE_GLSL + /* glsl */`
+      uniform float uTime; uniform float uFlood; uniform float uClip; uniform vec3 uSun;
       varying vec3 vW; varying float vH; varying vec3 vN;
       #include <fog_pars_fragment>
       const float K = ${K};
       void main() {
+        if (uClip > 0.5 && (vW.z > uCave.x - 1.0 || vW.z < uCave.y + 1.0)) discard;
         vec3 V = normalize(cameraPosition - vW);
         vec3 N = normalize(vN);
         if (dot(N, V) < 0.0) N = -N;
@@ -248,6 +277,7 @@ export function makeOceanMaterial() {
         col += vec3(1.0, 0.45, 0.35) * pow(max(dot(R, uSun), 0.0), 60.0) * 1.4;
         col += vec3(0.3, 0.08, 0.35) * fres * 0.6;
         gl_FragColor = vec4(hueShift(col), 1.0);
+        ${LAVA_SEA}
         #include <fog_fragment>
       }`,
   });
@@ -261,12 +291,12 @@ const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quatern
 export function makeNeonMaterial(sway = false) {
   const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uHue = HUE; sh.uniforms.uTime = TIME;
-    sh.vertexShader = 'uniform float uTime;\nattribute float aKeep;\nvarying float vKeep;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n      vKeep = aKeep;' +
+    sh.uniforms.uHue = HUE; sh.uniforms.uTime = TIME; sh.uniforms.uAbove = ABOVE; sh.uniforms.uAboveCol = ABOVE_COL;
+    sh.vertexShader = 'uniform float uTime;\nattribute float aKeep;\nvarying float vKeep;\nvarying float vTall;\n' +
+      sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n      vTall = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;').replace('#include <begin_vertex>', '#include <begin_vertex>\n      vKeep = aKeep;' +
         (sway ? '\n      transformed.x += sin(uTime * 0.9 + instanceMatrix[3].z * 0.31416 + position.y * 4.0) * position.y * position.y * 0.9;' : ''));
-    sh.fragmentShader = 'varying float vKeep;\n' + HUE_GLSL +
-      sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n      if (vKeep < 0.5) diffuseColor.rgb = hueShift(diffuseColor.rgb);');
+    sh.fragmentShader = 'varying float vKeep;\nvarying float vTall;\nuniform vec3 uAbove;\nuniform vec3 uAboveCol;\n' + HUE_GLSL +
+      sh.fragmentShader.replace('#include <fog_fragment>', ABOVE_GLSL('vTall')).replace('#include <color_fragment>', '#include <color_fragment>\n      if (vKeep < 0.5) diffuseColor.rgb = hueShift(diffuseColor.rgb);');
   };
   m.customProgramCacheKey = () => 'neon-canyon-neon' + sway;
   return m;
@@ -281,14 +311,16 @@ export function inst(geo, mat, max) {
 }
 
 // Where a shape stands. A negative height hangs down from y.
-export function shapeMatrix(x, y, z, h, w, yaw, lean) {
+export function shapeMatrix(x, y, z, h, w, yaw, lean, d = w) {
   _e.set(h < 0 ? Math.PI : 0, yaw, lean);
-  return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e), _s.set(w, Math.abs(h), w));
+  return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e), _s.set(w, Math.abs(h), d));
 }
 
 // ── Obelisks and rock spikes ──────────────────────────────────────────────────
 // Each is one unit tall on a one-unit base, stretched per instance: a flat-shaded solid, and a
 // frame of thin neon bars along its edges that takes the same matrix.
+// spine: { up: bars up every nth corner, level: rings to go round, w: half a bar's width as a share
+// of the shape's, t: the same for the height of level bars }
 export function loft(rings, spine) {
   const tris = [], bars = [], n = rings[0].length;
   const W = spine.w;   // half a bar's width, as a share of the shape's width
@@ -297,7 +329,7 @@ export function loft(rings, spine) {
     const flat = Math.abs(p[1] - q[1]) < 1e-6;
     let o;
     if (flat) {   // level bars: the height gets stretched a lot, so keep them very thin
-      const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz), nx = -dz / l * W, nz = dx / l * W, t = 0.004;
+      const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz), nx = -dz / l * W, nz = dx / l * W, t = spine.t ?? 0.004;
       o = [[nx, t, nz], [-nx, t, -nz], [-nx, -t, -nz], [nx, -t, nz]];
     } else o = [[W, 0, W], [W, 0, -W], [-W, 0, -W], [-W, 0, W]];
     const at = (v, k) => [v[0] + o[k][0], v[1] + o[k][1], v[2] + o[k][2]];
@@ -400,6 +432,11 @@ export class Cliff {
     const [ahead, behind] = this.plugs;
     ahead.visible = behind.visible = this.group.visible = false;
     this.flooded = !!cave?.flooded;
+    this.look = cave?.look || 'rock';
+    // near: the inside of the cave can be seen
+    this.near = !!cave && cave.s0 - s < 260 && s < cave.s1 + 8;
+    this.cave = cave;
+    setCave(this.near ? cave : null, origin);
     if (!cave) return 0;
     const smooth = THREE.MathUtils.smoothstep;
     // the way in, until you're well inside; then the way out
@@ -426,18 +463,23 @@ export class Cliff {
 }
 const CLIFF_FAR = 580, CLIFF_FULL = 330;   // metres off when it starts to rise, and when it's all up
 
+// In a lava cave the rocks' lines glow like embers. (Obstacles keep their magenta.)
+const EMBER = { [C.purple]: 0xff5a1a, [C.cyanDim]: 0xff9a2a, [C.magenta]: 0xff3420 };
+
 export class TrackView {
   constructor(scene, renderer) {
     const box = new THREE.BoxGeometry(1, 1, 1);
-    const sandMat = makeSandMaterial(renderer), neonMat = makeNeonMaterial(), rock = rockGeo(), ob = obeliskGeo();
+    const { sand: sandMat, bark } = makeSandMaterials(renderer), neonMat = makeNeonMaterial(), rock = rockGeo(), ob = obeliskGeo();
     this.sand = inst(box, sandMat, 3200);
     this.neon = inst(box.clone(), neonMat, 4500);
     this.shapes = {
       obelisk: [inst(ob.solid, sandMat, 700), inst(ob.frame, neonMat, 700)],
       cone: [inst(rock.solid, sandMat, 1500), inst(rock.frame, neonMat, 1500)],
     };
+    const circuit = circuitGeos();
+    for (const [k, max] of [['can', 420], ['chip', 420], ['stick', 900]]) this.shapes[k] = [inst(circuit[k].solid, sandMat, max), inst(circuit[k].frame, neonMat, max)];
     this.cliff = new Cliff(scene, sandMat, neonMat, rock);
-    this.around = new Surroundings(scene, sandMat, neonMat, rockGeo(0.009));   // thinner lines: they're huge
+    this.around = new Surroundings(scene, renderer, { sand: sandMat, neon: neonMat, bark }, rockGeo(0.009));   // thinner lines: they're huge
     this.keep = new THREE.InstancedBufferAttribute(new Float32Array(4500), 1);
     this.neon.geometry.setAttribute('aKeep', this.keep);
     const spikeGeo = new THREE.ConeGeometry(0.42, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0);
@@ -445,7 +487,7 @@ export class TrackView {
     this.gems = inst(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 500);
     this.glow = inst(new THREE.OctahedronGeometry(0.55), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 500);
     this.glow.renderOrder = 5;
-    for (const m of [this.sand, this.neon, this.spikes, this.gems, this.glow, ...this.shapes.obelisk, ...this.shapes.cone]) scene.add(m);
+    for (const m of [this.sand, this.neon, this.spikes, this.gems, this.glow, ...Object.values(this.shapes).flat()]) scene.add(m);
     this.version = -1;
     this.origin = -1;
   }
@@ -468,20 +510,27 @@ export class TrackView {
     if (track.version === this.version && origin === this.origin && last === this.last && bed === this.bed) return;
     this.bed = bed;
     this.version = track.version; this.origin = origin; this.last = last;
-    const count = { obelisk: 0, cone: 0 }, lit = { obelisk: 0, cone: 0 };   // plain rocks have no frame
+    const zero = () => Object.fromEntries(Object.keys(this.shapes).map(k => [k, 0]));
+    const count = zero(), lit = zero();   // plain rocks have no frame
     let ns = 0, nn = 0, np = 0;
     const S = this.sand, Nn = this.neon, P = this.spikes;
     for (const row of track.rows.values()) {
       if (row.i > last) continue;
       for (const o of row.shapes) {
         if (o.sea && kind !== 'sea') continue;
-        const [solid, frame] = this.shapes[o.kind], k = count[o.kind];
+        let { kind: set, n } = o;
+        if (set === 'cone' && row.look === 'circuit') {
+          const [part, x, s, y, h, w, depth, neon] = circuitPart(o);
+          set = part; n = neon;
+          shapeMatrix(x, y, -(s - origin), h, w, 0, 0, depth);
+        } else shapeMatrix(o.x, o.y, -(o.s - origin), o.h, o.w, o.yaw, o.lean);
+        if (o.part && row.look === 'lava') n = EMBER[n] ?? n;
+        const [solid, frame] = this.shapes[set], k = count[set];
         if (k >= solid.instanceMatrix.count) continue;
-        count[o.kind]++;
-        shapeMatrix(o.x, o.y, -(o.s - origin), o.h, o.w, o.yaw, o.lean);
+        count[set]++;
         solid.setMatrixAt(k, _m); solid.setColorAt(k, _c.setHex(o.c));
-        if (o.n === null) continue;
-        frame.setMatrixAt(lit[o.kind], _m); frame.setColorAt(lit[o.kind]++, _c.setHex(o.n));
+        if (n === null) continue;
+        frame.setMatrixAt(lit[set], _m); frame.setColorAt(lit[set]++, _c.setHex(n));
       }
       for (const b of row.sand) if (ns < S.instanceMatrix.count) this.box(S, ns++, b, origin);
       for (const b of row.neon) if (nn < Nn.instanceMatrix.count) { this.keep.array[nn] = b.keep ? 1 : 0; this.box(Nn, nn++, b, origin); }

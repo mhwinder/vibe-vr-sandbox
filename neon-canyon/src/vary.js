@@ -1,8 +1,9 @@
-// What's different this time round: the surroundings off the track, and the weather.
+// What's different this time round: the surroundings off the track, what the caves are made of, and
+// the weather.
 //
-// The first trip round the zones is always plain (open sea, clear sky). After that, surroundings
-// are drawn per region and weather per sector. A region is the run of zones between two caves:
-// the caves are airlocks, so the outside only ever changes while you're under rock.
+// The first trip round the zones is always plain (open sea, bare rock, clear sky). After that,
+// surroundings are drawn per region, and caves and weather per sector. A region is the run of zones
+// between two caves: the caves are airlocks, so the outside only ever changes while you're in one.
 import { GENS, SECTION_LEN, mulberry32 } from './track.js';
 
 export const SURROUNDINGS = {
@@ -11,11 +12,17 @@ export const SURROUNDINGS = {
   forest: { name: 'CYBER FOREST', lost: 'LOST IN THE FOREST' },
   reef: { name: 'UNDERSEA', lost: 'LOST TO THE DEEP' },
 };
+// (how each one looks is in caves.js)
+export const CAVES = {
+  rock: { name: '', lost: 'LOST TO THE OCEAN' },
+  lava: { name: 'MAGMA', lost: 'LOST TO THE LAVA' },
+  circuit: { name: 'MOTHERBOARD', lost: 'SHORT CIRCUIT' },
+};
 export const WEATHER = { clear: { name: '' }, haze: { name: 'HAZE' }, storm: { name: 'STORM' } };
 
 const genOf = idx => GENS[idx % GENS.length];
-const CAVES = GENS.filter(g => g.cave).length;
-const OPEN = GENS.length - CAVES;
+const CAVE_ZONES = GENS.filter(g => g.cave).length;
+const OPEN = GENS.length - CAVE_ZONES;
 
 function shuffled(list, rng) {
   const a = [...list];
@@ -31,11 +38,13 @@ function countBefore(idx, test) {
 }
 
 export class Variety {
-  // force: { surroundings, weather } to hold one everywhere (from the start card or the URL)
+  // force: { surroundings, cave, weather } to hold one everywhere (from the start card or the URL)
   constructor(seed, force = {}) {
     this.rng = mulberry32(seed ^ 0x5eed);
     this.force = force;
-    this.regions = Array(CAVES).fill('sea');
+    this.regions = Array(CAVE_ZONES).fill('sea');
+    this.caveRng = mulberry32(seed ^ 0xcafe);
+    this.looks = [...Array(CAVE_ZONES).fill('rock'), ...shuffled(['lava', 'circuit'], this.caveRng)];   // the second trip has one of each
     this.skies = Array(OPEN).fill('clear');
   }
 
@@ -50,6 +59,19 @@ export class Variety {
     return this.regions[n];
   }
 
+  // What the cave in this sector is made of.
+  cave(idx) {
+    if (!genOf(idx).cave) return 'rock';
+    if (this.force.cave) return this.force.cave;
+    const n = countBefore(idx, g => g.cave);
+    while (this.looks.length <= n) {
+      const bag = shuffled(Object.keys(CAVES), this.caveRng);
+      if (bag[0] === this.looks[this.looks.length - 1]) bag.push(bag.shift());
+      this.looks.push(...bag);
+    }
+    return this.looks[n];
+  }
+
   weather(idx) {
     if (genOf(idx).cave) return 'clear';
     if (this.force.weather) return this.force.weather;
@@ -59,21 +81,23 @@ export class Variety {
   }
 
   // The surroundings at a distance. kind: what's below the track. air: what the light and fog
-  // are like, which turns a little sooner, so it's settled before you can see out of the grotto.
+  // are like. sea: the cave you're in has a sea of its own (the grotto's, or lava), whatever is
+  // outside. The next surroundings are up well before you can see out of the far end.
   at(s) {
     const idx = Math.max(0, Math.floor(s / SECTION_LEN)), into = s - idx * SECTION_LEN, gen = genOf(idx);
     const n = countBefore(idx, g => g.cave), here = this.region(n);
-    if (!gen.cave) return { kind: here, air: here };
+    if (!gen.cave) return { kind: here, air: here, sea: false };
     const next = this.region(n + 1);
-    if (!gen.flooded) { const k = into < 400 ? here : next; return { kind: k, air: k }; }
-    // the grotto has its own sea
-    return { kind: into < 4 ? here : into > SECTION_LEN - 60 ? next : 'sea', air: into < 4 ? here : into > 700 ? next : 'sea' };
+    if (!gen.flooded && this.cave(idx) === 'rock') { const k = into < 400 ? here : next; return { kind: k, air: k, sea: false }; }
+    const k = into < 4 ? here : into > 700 ? next : 'sea';
+    return { kind: k, air: k, sea: into >= 4 && into < SECTION_LEN - 4 };
   }
 
   // "GLASS CAUSEWAY · CYBER FOREST · STORM"
   title(idx) {
     const gen = genOf(idx), out = [gen.name];
-    if (!gen.cave) out.push(SURROUNDINGS[this.at((idx + 0.5) * SECTION_LEN).kind].name, WEATHER[this.weather(idx)].name);
+    if (gen.cave) out.push(CAVES[this.cave(idx)].name);
+    else out.push(SURROUNDINGS[this.at((idx + 0.5) * SECTION_LEN).kind].name, WEATHER[this.weather(idx)].name);
     return out.filter(Boolean).join(' · ');
   }
 }

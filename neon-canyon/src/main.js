@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { BUILD, PLAYER, VIBE, BOOST, OCEAN, SKY, VR, VIEW } from './config.js';
 import { Track, ROW, STRAFE, GENS, SECTION_LEN, SPEED, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
 import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, AIR, hueFog } from './world.js';
-import { Variety, SURROUNDINGS, WEATHER } from './vary.js';
-import { SEA_ABOVE } from './surroundings.js';
+import { CaveAir, CAVE_LIGHT } from './caves.js';
+import { Variety, SURROUNDINGS, CAVES, WEATHER } from './vary.js';
+import { SEA_ABOVE, lostBelow } from './surroundings.js';
 import { StormView } from './storm.js';
 import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
 import { Input } from './input.js';
@@ -17,7 +18,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
 const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fire: 'BURNED', vibe: 'OUT OF VIBE' };
 const FULL = BOOST.time.length;   // boost crystals the gauge holds
-const _glow = new THREE.Color(0x0b7f96);
+const _glow = new THREE.Color(0x0b7f96), _k = new THREE.Color();
 const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
 const mod1 = v => ((v % 1) + 1) % 1;
 
@@ -69,13 +70,17 @@ class Game {
     this.lamp.position.set(0, 3.5, -5);
     this.rig.add(this.lamp);
 
-    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(800, 480, 200, 120).rotateX(-Math.PI / 2), makeOceanMaterial());
-    this.ocean.frustumCulled = false;
-    scene.add(this.ocean);
+    // two sheets of sea: the one below you, and the surface overhead when you're under it (coming
+    // out of a cave with a sea of its own, you see both)
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(800, 480, 200, 120).rotateX(-Math.PI / 2), makeOceanMaterial(r));
+    this.surface = new THREE.Mesh(this.ocean.geometry, makeOceanMaterial(r));
+    this.surface.material.uniforms.uTime = this.ocean.material.uniforms.uTime;
+    for (const m of [this.ocean, this.surface]) { m.frustumCulled = false; scene.add(m); }
     this.skyMat = skyMat;
 
     this.view = new TrackView(scene, r);
     this.storm = new StormView(scene);
+    this.caveAir = new CaveAir(scene);
     this.fx = new Particles(scene);
     this.wind = new Wind(scene);
     this.flash = new Flash(this.camera);
@@ -101,7 +106,7 @@ class Game {
     // ?sector=N, or the start card's list
     this.startSector = Math.max(0, (parseInt(params.get('sector'), 10) || 1) - 1);
     this.seaY = OCEAN.y;
-    this.force = { surroundings: SURROUNDINGS[params.get('around')] ? params.get('around') : '', weather: WEATHER[params.get('weather')] ? params.get('weather') : '' };
+    this.force = { surroundings: SURROUNDINGS[params.get('around')] ? params.get('around') : '', cave: CAVES[params.get('cave')] ? params.get('cave') : '', weather: WEATHER[params.get('weather')] ? params.get('weather') : '' };
     this.time = 0;
     this.last = performance.now();
     this.paused = false;
@@ -113,6 +118,8 @@ class Game {
     this.banner = { text: '', t: 0 };
     this.fps = 0; this.fpsAcc = 0; this.fpsN = 0;
     this.newRun(params.has('seed') ? parseInt(params.get('seed'), 10) : undefined);
+
+    r.compile(scene, this.camera);   // everything, hidden or not, so nothing stutters the first time it's needed
 
     this.setupDom();
     window.addEventListener('resize', () => this.onResize());
@@ -126,7 +133,9 @@ class Game {
   // Straight to how it should be here, with no easing (a new run, or a jump in the tests).
   settleAir() {
     const s = this.P.s;
-    this.under = this.vary.at(s).air === 'reef' ? 1 : 0;
+    this.here = this.vary.at(s);
+    this.under = this.here.air === 'reef' ? 1 : 0;
+    this.wood = this.here.air === 'forest' ? 1 : 0;
     this.haze = this.vary.weather(sectorOf(s).idx) === 'haze' ? 1 : 0;
     this.cloud = this.vary.weather(sectorOf(s).idx) === 'storm' ? 1 : 0;
     this.flashT = 0;
@@ -135,22 +144,27 @@ class Game {
   // k: how deep in a cave you are, 0 to 1. The sky's light goes out and your lamp takes over.
   setAir(dt, k) {
     const s = this.P.s, sec = sectorOf(s).idx;
-    this.under = toward(this.under, this.vary.at(s).air === 'reef' ? 1 : 0, dt / 2.5);
+    this.under = toward(this.under, this.here.air === 'reef' ? 1 : 0, dt / 2.5);
+    this.wood = toward(this.wood, this.here.air === 'forest' ? 1 : 0, dt / 2.5);
     this.haze = toward(this.haze, this.vary.weather(sec) === 'haze' ? 1 : 0, dt / 3);
     this.cloud = toward(this.cloud, this.vary.weather(sec) === 'storm' ? 1 : 0, dt / 3);
     this.flashT = Math.max(0, this.flashT - dt * 3.5);
     const u = this.under, h = this.haze, out = 1 - k;
-    const f = this.view.cliff.flooded ? k : 0;   // 1 deep in the grotto
+    const { flooded, look } = this.view.cliff, light = CAVE_LIGHT[look], g = light ? k : 0;
+    const f = flooded || look === 'lava' ? k : 0;   // 1 deep in the grotto, or in lava
     const mix = (a, b) => a + (b - a) * k;
     AIR.value.set(h, u, this.flashT * out, this.cloud);
     // in the grotto the sea rises and lights the rock from below; undersea it's over your head
     FLOOD.value = Math.max(f, 0.6 * u);
     this.seaY = OCEAN.y + (OCEAN.flooded - OCEAN.y) * f;
-    this.hemi.groundColor.setHex(0x08060e).lerp(_glow, Math.max(f, u * 0.6));
-    this.hemi.intensity = mix(0.8, 0.9) + 1.6 * f + 0.9 * u * out + 3.5 * this.flashT * out;
+    this.hemi.color.setHex(0x6a4a8a).lerp(_k.setHex(light?.sky ?? 0), g);
+    this.hemi.groundColor.setHex(0x08060e).lerp(_glow, Math.max(f, u * 0.6)).lerp(_k.setHex(light?.ground ?? 0), g);
+    this.hemi.intensity = mix(0.8, 0.9) + (light ? light.hemi * g : 1.6 * f) + 0.9 * u * out + 3.5 * this.flashT * out;
     this.sun.intensity = mix(1.7 * (1 - 0.45 * Math.max(h, u)), 0.12);
     this.fill.intensity = mix(0.7, 1.3) + 0.5 * u * out;
-    this.lamp.intensity = mix(45, 130);
+    this.lamp.intensity = mix(45, 130) * (1 - g + g * (light?.lampK ?? 1));
+    this.lamp.color.setHex(0xa8ecff).lerp(_k.setHex(light?.lamp ?? 0), g);
+    this.caveFog = { wood: this.wood * 0.75, cave: light, k: g };
     this.lamp.distance = mix(40, 60);
     this.scene.environmentIntensity = mix(0.6, 0.4);
     // haze: about three seconds of view, whatever your speed
@@ -216,8 +230,18 @@ class Game {
     this.flashT = Math.max(this.flashT, a);
   }
 
+  // Is it the sea down there (or lava)? A cave can have its own, whatever is outside.
+  get overSea() { return this.here.sea || this.here.kind === 'sea'; }
+  get inLava() { return this.here.sea && this.view.cliff.look === 'lava'; }
+
+  // The hue to turn the world to in a sector. Some caves hold their own.
+  hueFor(idx) { return (CAVE_LIGHT[this.vary.cave(idx)]?.hue ?? hueOf(idx)) / 360; }
+
+  makeTrack() { return new Track(this.seed, idx => this.vary.cave(idx)); }
+
   why() {
-    if (this.deathKind === 'fall') return SURROUNDINGS[this.view.around.kind].lost;
+    if (this.deathKind === 'fall' && this.here.sea) return CAVES[this.view.cliff.look].lost;
+    if (this.deathKind === 'fall') return SURROUNDINGS[this.here.kind].lost;
     return DEATHS[this.deathKind] || 'GAME OVER';
   }
 
@@ -225,8 +249,8 @@ class Game {
 
   newRun(seed) {
     this.seed = seed ?? ((Math.random() * 1e9) | 0);
-    this.track = new Track(this.seed);
     this.vary = new Variety(this.seed, this.force);
+    this.track = this.makeTrack();
     this.origin = 0;
     this.P = { s: 1, x: 0, y: 0, vx: 0, vy: 0, speed: 0, grounded: true, coyote: 0, jumpBuf: 0, bumpCd: 0, wallT: 1, airT: 0 };
     this.crystals = 0; this.bonus = 0; this.combo = 0; this.missed = 0;
@@ -236,15 +260,15 @@ class Game {
     this.boostT = 0;        // seconds of boost left
     this.shield = false;    // smashing and gliding: the boost, plus a moment to come down safely
     this.sector = 0;
-    this.setHue(hueOf(0) / 360);
+    this.setHue(this.hueFor(0));
     this.deathKind = '';
     // a practice run starts at another sector (its score doesn't count as a best)
-    this.practice = this.startSector > 0 || !!this.force.surroundings || !!this.force.weather;
+    this.practice = this.startSector > 0 || Object.values(this.force).some(Boolean);
     if (this.startSector > 0) {
       this.sector = this.startSector;
       this.P.s = this.sector * SECTION_LEN + 1;
       this.origin = Math.floor(this.P.s / VIEW.rebase) * VIEW.rebase;
-      this.setHue(hueOf(this.sector) / 360);
+      this.setHue(this.hueFor(this.sector));
     }
     const pr = Math.floor(this.P.s / ROW);
     this.track.ensure(pr + VIEW.planRows);
@@ -294,7 +318,7 @@ class Game {
   }
 
   applyFogHue() {
-    hueFog(this.scene.fog.color, HUE.value);
+    hueFog(this.scene.fog.color, HUE.value, this.caveFog || { wood: 0 });
     this.renderer.setClearColor(this.scene.fog.color);
   }
 
@@ -306,9 +330,8 @@ class Game {
     this.audio.drums = false;
     const P = this.P, z = -(P.s - this.origin);
     if (kind === 'fall') {
-      const sea = this.view.around.kind === 'sea';
-      if (sea) { this.audio.splash(); this.fx.burst(140, P.x, this.seaY, z - 1, C.cyan, 7, { up: 4, life: 1.4, grav: 12 }); } else this.audio.powerDown();
-      this.flash.hit({ spikes: C.orange, forest: C.green }[this.view.around.kind] ?? 0x00f0ff, 0.5);
+      if (this.overSea) { this.audio.splash(); this.fx.burst(140, P.x, this.seaY, z - 1, this.inLava ? 0xff7a1a : C.cyan, 7, { up: 4, life: 1.4, grav: 12 }); } else this.audio.powerDown();
+      this.flash.hit(this.inLava ? 0xff5a10 : this.overSea ? 0x00f0ff : { spikes: C.orange, forest: C.green }[this.here.kind] ?? 0x00f0ff, 0.5);
       this.input.pulse(0.8, 200);
     } else if (kind === 'vibe') {
       this.audio.powerDown();
@@ -406,7 +429,7 @@ class Game {
     if (!this.shield) for (const row of rows) for (const hz of row.hazards) {
       if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die(hz.fire ? 'fire' : 'spikes'); return; }
     }
-    if (P.y < (this.view.around.lost ?? this.seaY + PLAYER.deathDrop)) this.die('fall');
+    if (P.y < (this.overSea ? this.seaY + PLAYER.deathDrop : lostBelow(this.here.kind))) this.die('fall');
   }
 
   // ── boost ───────────────────────────────────────────────────────────────────
@@ -639,6 +662,7 @@ class Game {
       this.audio.jump(); inp.pulse(0.2, 25);
     }
     const from = P.s;
+    this.here = this.vary.at(P.s);
     const n = Math.max(1, Math.ceil(P.speed * dt / 0.25));
     for (let i = 0; i < n && this.state === 'run'; i++) this.step(dt / n);
     if (this.state === 'run') this.crystalsNear(from);
@@ -649,7 +673,7 @@ class Game {
     if (sec.idx !== this.sector) {
       this.sector = sec.idx;
       this.audio.level = sec.idx;
-      this.hueT = hueOf(sec.idx) / 360;
+      this.hueT = this.hueFor(sec.idx);
       this.audio.sector();
       this.showBanner(`SECTOR ${sec.idx + 1} · ${this.vary.title(sec.idx)}`);
     }
@@ -680,7 +704,7 @@ class Game {
       this.dyingT += dt;
       P.speed *= Math.max(0, 1 - dt * 3);
       P.s += P.speed * dt;
-      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(this.view.around.kind === 'sea' ? this.seaY - 3 : this.view.around.bed + 3, P.y + P.vy * dt); }
+      if (this.deathKind === 'fall') { P.vy -= GRAVITY * dt; P.y = Math.max(this.overSea ? this.seaY - 3 : this.view.around.bed + 3, P.y + P.vy * dt); }
       if (this.dyingT > 1.6) { this.state = 'over'; this.overT = 0; this.setOverMsg(true); }
     }
     if (this.state === 'over') this.overT += dt;
@@ -690,10 +714,12 @@ class Game {
     this.track.ensure(pr + VIEW.planRows);
     this.track.prune(pr - VIEW.behindRows);
     while (P.s - this.origin > VIEW.rebase) { this.origin += VIEW.rebase; this.fx.shiftZ(VIEW.rebase); }
-    this.view.around.set(this.vary.at(P.s).kind, this.seed);
+    this.here = this.vary.at(P.s);
+    this.view.around.set(this.here.kind, this.seed);
     this.view.rebuild(this.track, this.origin, pr + VIEW.aheadRows);
     const dark = (this.view.cliff.update(this.track, P.s, this.origin, pr - VIEW.behindRows, pr + VIEW.aheadRows, this.scene.fog.color));
     this.setAir(dt, dark);
+    this.caveAir.update(this.view.cliff.look, this.view.cliff.near, P.s, P.x, -(P.s - this.origin));
     this.view.around.update(this.track, P.s, this.origin, P.x, -(P.s - this.origin));
     this.storm.update(dt, this.track, this.origin, pr + VIEW.aheadRows, this.pending);
     this.view.updateGems(this.track, this.origin, this.time);
@@ -709,8 +735,13 @@ class Game {
     }
 
     this.sky.position.set(P.x, P.y, z);
-    this.ocean.position.set(Math.round(P.x / 4) * 4, this.view.around.kind === 'reef' ? SEA_ABOVE : this.seaY, Math.round(z / 4) * 4);
-    this.ocean.visible = ['sea', 'reef'].includes(this.view.around.kind);
+    const { cliff } = this.view, open = this.here.kind === 'sea';
+    const caveSea = cliff.near && (cliff.flooded || cliff.look !== 'rock') && P.s < cliff.cave.s1 - 4;
+    this.ocean.position.set(Math.round(P.x / 4) * 4, this.seaY, Math.round(z / 4) * 4);
+    this.ocean.visible = open || caveSea;
+    this.ocean.material.uniforms.uClip.value = open ? 0 : 1;   // only inside the cave
+    this.surface.position.copy(this.ocean.position).setY(SEA_ABOVE);
+    this.surface.visible = this.here.kind === 'reef';
     this.ocean.material.uniforms.uTime.value = this.time;
     this.skyMat.uniforms.uTime.value = TIME.value = this.time;
     this.wind.update(dt, this.state === 'run' || this.state === 'dying' ? P.speed : 2, this.time, P.x, z);
@@ -841,10 +872,10 @@ class Game {
       again();
     });
 
-    for (const [id, key, all] of [['opt-around', 'surroundings', SURROUNDINGS], ['opt-weather', 'weather', WEATHER]]) {
+    for (const [id, key, all] of [['opt-around', 'surroundings', SURROUNDINGS], ['opt-cave', 'cave', CAVES], ['opt-weather', 'weather', WEATHER]]) {
       const el = document.getElementById(id);
       el.add(new Option('AS IT COMES', ''));
-      for (const k of Object.keys(all)) el.add(new Option(all[k].name || { sea: 'OPEN SEA', clear: 'CLEAR' }[k], k));
+      for (const k of Object.keys(all)) el.add(new Option(all[k].name || { sea: 'OPEN SEA', rock: 'BARE ROCK', clear: 'CLEAR' }[k], k));
       el.value = this.force[key];
       el.addEventListener('change', () => { this.force[key] = el.value; again(); });
     }
@@ -899,7 +930,7 @@ window.addEventListener('DOMContentLoaded', () => {
       game: g,
       get P() { return g.P; },
       get state() { return g.state; },
-      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(hueOf(g.sector) / 360); if (x !== null) g.P.x = x; g.track = new Track(g.seed); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.planRows); g.pending = []; g.settleAir(); },
+      teleport(s, x = null) { g.P.s = s; g.sector = sectorOf(s).idx; g.setHue(g.hueFor(g.sector)); if (x !== null) g.P.x = x; g.track = g.makeTrack(); g.origin = Math.floor(s / VIEW.rebase) * VIEW.rebase; g.track.ensure(Math.floor(s / ROW) + VIEW.planRows); g.pending = []; g.settleAir(); },
       // run the game without drawing, at a fixed 60 Hz, for soak tests
       sim(seconds) {
         const dt = 1 / 60;

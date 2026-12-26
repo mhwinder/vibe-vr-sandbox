@@ -48,6 +48,14 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
+- [ ] **[You]** Neon Canyon v0.6, the lava and circuit caves and the sequoias (hold one with "caves" and
+      "around" on the start card, with "start at" 3 or 6 for a cave):
+      - Frame rate in all three, looking up in the forest above all: leaves many layers deep are the
+        kind of thing that slows a headset. If it drops, say where, and whether `?fb=0.8` helps.
+      - Magma: too bright, or too busy to read? Do the pink column edges and red spikes stand out from
+        the orange? Are the cinders near your face nice or annoying?
+      - Motherboard: do the thin lines shimmer as you move? Can you read the 1s and 0s? Enough of them?
+      - Sequoias: do they feel huge? Is the canopy too low or too green?
 - [ ] **[You]** Neon Canyon v0.5, the dashboard, draining vibe and boosts at any level (numbers in
       `neon-canyon/src/config.js`):
       - Dashboard: now 85 cm from your eyes and 42° down. Low enough, near enough, still readable at
@@ -63,8 +71,8 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         time to react? Too many, or too few (`stormEvery`)? Are the flashes comfortable in the
         headset? Is the fire easy to tell from the spikes and crystals?
       - Haze: 3 seconds of view (`hazeSecs`). Hard in a fun way, or just unfair?
-      - Undersea: do cyan crystals stand out from the coral and fish? Frame rate undersea and in
-        the cyber forest (each about as heavy as the caves).
+      - Undersea: do cyan crystals stand out from the coral and fish? Frame rate undersea
+        (about as heavy as the caves).
       - Spike drop: does the height feel like a height?
 - [ ] **[You]** Neon Canyon v0.3, the new zones (jump straight to one with "start at" on the card):
       - Neon Cave (3): does the cliff feel oppressive? Is there ever rock too close to your head?
@@ -150,14 +158,11 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
-- [ ] **[Both]** Neon Canyon: make the caves vary too (the owner's idea, not built). Caves are 2 of
-      the 6 zones and evenly spaced (3rd and 6th), so the balance is fine for now. But surroundings
-      and weather skip them, so from the second trip they're the only zones where just the colours
-      change. Claude's suggestions, to pick from:
-      - **Cave surroundings**, drawn like the outdoor ones and named in the banner: *Geode* (walls
-        of big glowing crystals; must not look like the ones you collect), *Magma* (lava glow and
-        embers from below; in the grotto, lava instead of the sea), *Glowcap* (giant neon mushrooms,
-        drifting spores), *Buried City* (old neon signs and machinery stuck in the rock).
+- [ ] **[Both]** Neon Canyon: more variety for the caves. Magma and Motherboard are built (v0.6).
+      Claude's other suggestions, to pick from:
+      - **More kinds of cave:** *Geode* (walls of big glowing crystals; must not look like the ones
+        you collect), *Glowcap* (giant neon mushrooms, drifting spores), *Buried City* (old neon signs
+        and machinery stuck in the rock).
       - **Cave weather:** *Blackout* (the haze of caves: only your lamp and the neon edges, same
         3 seconds of view) and *Cave-in* (the storm of caves: dust falls as a warning, then
         rubble lands on the track with the spikes' hit box, using the lightning's fairness checks).

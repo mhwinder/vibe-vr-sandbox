@@ -20,6 +20,10 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 |---|---|---|
 | ![Spike drop](docs/spikes.jpg) | ![Cyber forest](docs/trees.jpg) | ![Undersea](docs/reef.jpg) |
 
+| Magma cave | Motherboard cave | Looking up in the forest |
+|---|---|---|
+| ![Magma](docs/lava.jpg) | ![Motherboard](docs/circuit.jpg) | ![Canopy](docs/canopy.jpg) |
+
 | Lightning storm | Haze |
 |---|---|
 | ![Storm](docs/storm.jpg) | ![Haze](docs/haze.jpg) |
@@ -98,10 +102,10 @@ clear landing zone after, both scaled to the speed (at 40 m/s a jump carries you
 **Adding a style:** write a generator like the ones in `track.js` (a `name`, a `hue`, `walls: true`
 if you can't leave the corridor, and `row()`) and add it to `GENS`. Sectors and hue cycles follow.
 
-## Surroundings and weather
+## Surroundings, caves and weather
 
-Three separate layers: the **zone** you're on, the **surroundings** off the track, and the
-**weather**. The first trip round the six zones is plain: open sea, clear sky. After that they're
+Separate layers over the **zone** you're on: the **surroundings** off the track, what the **caves**
+are made of, and the **weather**. The first trip round the six zones is plain: open sea, bare rock, clear sky. After that they're
 drawn from shuffled bags (`src/vary.js`), so everything turns up, and the banner names them:
 "GLASS CAUSEWAY · CYBER FOREST · STORM".
 
@@ -109,12 +113,22 @@ drawn from shuffled bags (`src/vary.js`), so everything turns up, and the banner
 |---|---|
 | Open sea | The cyber ocean, 6 m down |
 | **Spike Drop** | A 58 m drop to jagged rock spikes in a red glow, a few of them reaching up past you. Embers |
-| **Cyber Forest** | Neon-edged conifers in a green mist, the tallest above the track. Fireflies |
+| **Cyber Forest** | Giant sequoias, 6–12 m thick, rising out of a green mist and lost in a canopy of limbs and leaves over the track. Ferns, fireflies |
 | **Undersea** | You're on the sea bed: coral, swaying weed, fish and jellyfish, with the ocean's surface overhead |
 
 They're drawn per region, the run of zones between two caves: canyon and causeway share one, gorge
 and forest the next. The swap happens while you're in the cave, so you never see it. They only change
 the look: gaps are the same width whatever is below.
+
+| Caves | What they're like |
+|---|---|
+| Bare rock | The Neon Cave and the Cyber Grotto as they always were |
+| **Magma** | Black rock split by glowing cracks, lava running down the walls, cinders in the air. The grotto's sea is lava |
+| **Motherboard** | Circuit boards with pulses running along the traces, chips and gold pins on the walls, capacitors for columns, and falling 1s and 0s |
+
+Both caves can be any of them, drawn per cave. The second trip always has one Magma and one Motherboard. In
+these two, the gaps drop to the cave's own sea, whatever is outside. They only change the look too:
+rock, tips and columns are where they'd be in bare rock, and have the same hit boxes.
 
 - **Haze** (`SKY.hazeSecs`) cuts the view to about 3 seconds at your speed, never under 80 m.
 - **Storm.** Every second or two a bolt hits the track. First a ring closes in on the spot under a
@@ -127,6 +141,9 @@ the look: gaps are the same width whatever is below.
 
 **Adding surroundings:** a name in `SURROUNDINGS` (`vary.js`), an entry in `KINDS` and a method of
 the same name in `surroundings.js` that fills one 10 m cell with `put()`.
+
+**Adding a cave:** a name in `CAVES` (`vary.js`), and in `caves.js` its light (`CAVE_LIGHT`), how the
+rock is painted (`CAVE_PAINT`) and what's in the air (`CaveAir`).
 
 ## Look
 
@@ -141,6 +158,13 @@ the same name in `surroundings.js` that fills one 10 m cell with `put()`.
   wind ripples, random grains, and 6% mirror-smooth tilted "glint" facets that catch the low
   sun and the neon. Because the boxes are stretched, it's textured by world position, and
   vertical faces get horizontal strata.
+- **Painted caves** (`caves.js`). Magma and Motherboard are painted by the sand's own shader, from two
+  textures drawn at startup, between the cave's two ends. So you can see the glow in the mouth as
+  you ride up. The floor stays dark, so crystals and spikes stand out. Lava stays orange in every
+  hue cycle.
+- **Sequoias** (`sequoias.js`). Fluted trunks and gnarled limbs in lit bark, and layers of unlit
+  leaf sheets, cut out of one drawn picture, with the low sun coming through them. No trunk stands
+  within 2.8 m of the track, and no limb comes lower than 17 m. Above 24 m it all fades into murk.
 - **Cyber ocean.** A shader plane following you: summed sine waves, a neon grid with pulses
   travelling along it, and the sun's glint.
 - **Obelisks and rock** (`loft` in `world.js`). Tapered obelisks and rough six-sided spikes, each
@@ -158,8 +182,8 @@ the same name in `surroundings.js` that fills one 10 m cell with `put()`.
 - **Music.** A small WebAudio synthwave sequencer (A minor, F, C, G at 104 BPM). The drums and
   bass come in when you run, and the arp brightens each sector.
 
-The whole scene is about 12–28 draw calls and 40–140k triangles per eye (the caves, undersea and
-the cyber forest are the heaviest).
+The whole scene is about 12–35 draw calls and 35–140k triangles per eye (the caves and undersea are
+the heaviest, with 167k for a moment coming out of the grotto into the sea; the forest is 35–72k, but its leaves cover the view several layers deep).
 
 ## VR
 
@@ -184,10 +208,12 @@ about.html        the intro page for the hub
 src/config.js     BUILD stamp and feel-tuning numbers (player box, forgiveness, vibe, boost, VR options)
 src/track.js      the generators, safe lane, events, and the speed / difficulty curves
 src/world.js      glitter sand, sky, ocean, and the instanced track view
-src/vary.js       which surroundings and weather come when
+src/vary.js       which surroundings, caves and weather come when
 src/surroundings.js  the spike drop, cyber forest and undersea
+src/sequoias.js   the forest's trunks, limbs, leaves and ferns
+src/caves.js      the magma and motherboard caves: paint, light, chips, cinders, 1s and 0s
 src/storm.js      lightning bolts, their warnings, and the fires
-src/sprites.js    glowing particles that move on the GPU (fire, embers, fireflies, bubbles)
+src/sprites.js    glowing particles that move on the GPU (fire, embers, cinders, digits)
 src/fx.js         particles, wind streaks, flash, VR text panels, the ship, hand rings
 src/input.js      XR controllers, keyboard, gamepad, touch
 src/audio.js      sequencer, wind and sound effects
@@ -209,6 +235,7 @@ repeat every 400 m, so the shift doesn't show.
 | `?seed=N` | A fixed track |
 | `?sector=N` | Start at sector N (the start card has a list too). These runs don't set a best |
 | `?around=X` | Hold one set of surroundings: `sea`, `spikes`, `forest` or `reef`. Also on the start card; sets no best |
+| `?cave=X` | Hold one kind of cave: `rock`, `lava` or `circuit`. Same |
 | `?weather=X` | Hold one kind of weather: `clear`, `haze` or `storm`. Same |
 | `?auto` | Autopilot along the safe lane, firing full boosts (`?auto=1` or `2`: with that many crystals, `?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
@@ -221,7 +248,8 @@ repeat every 400 m, so the shift doesn't show.
 `sim()` is a quick soak test of the generators: 24 seeds × 600 s all got through 21 km
 without boosts. With them, 20 did: a boost can leave you on the gorge's other ledge, where the
 autopilot doesn't dodge. In 200 non-stop storm runs of 45 s, 7 ended in a fire: each had open floor
-beside it, and the autopilot clipped the edge.
+beside it, and the autopilot clipped the edge. Holding each kind of cave in turn, 14 seeds × 300 s
+covered 129–137 km a time. The one crash was the autopilot clipping an obelisk in the gorge.
 
 The vibe drain was set with an autopilot that skips crystals at random (12 seeds, 200 s each).
 Missing 15% of them, about half the runs were still going at 5.5 km. Missing 30%, the typical run
