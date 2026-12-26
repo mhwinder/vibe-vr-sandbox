@@ -28,6 +28,10 @@ canyon over a cyber ocean, and all you can do is strafe and jump. It's in the sp
 |---|---|
 | ![Storm](docs/storm.jpg) | ![Haze](docs/haze.jpg) |
 
+| Cave-in | Blackout |
+|---|---|
+| ![Cave-in](docs/cavein.jpg) | ![Blackout](docs/blackout.jpg) |
+
 | A later hue cycle | Boosting |
 |---|---|
 | ![Hues](docs/hues.jpg) | ![Boost](docs/boost.jpg) |
@@ -47,7 +51,7 @@ then ENTER VR. Bump `BUILD` in `src/config.js` on each change you want to test.
   sliding along a wall you're already touching costs nothing.
 - Hitting a face head on ends the run. A face you clip by less than 38 cm only nudges you
   aside, and a ledge you clip by less than 45 cm pops you up onto it.
-- Spikes and lightning fires end the run, and so does falling off the track.
+- Spikes, lightning fires and rubble end the run, and so does falling off the track.
 - **Vibe.** A gauge that starts full and is always draining: 1% a second at the start, rising to
   2% at top speed, where crystals also come faster. Every cyan crystal you let go by costs another
   20%, every crystal you collect gives some back (cyan and green 10%, gold 25%), and at zero you're
@@ -139,6 +143,16 @@ rock, tips and columns are where they'd be in bare rock, and have the same hit b
   on the safe lane needs clear floor for the run-up and the landing. Flashes light the
   sky at most three times a second.
 
+Caves have the same two under rock, drawn separately (on the second trip, one of each):
+
+- **Blackout** (`SKY.darkSecs`). A second into the cave the lights fail. That leaves your lamp, the
+  neon edges and 2.5 seconds of view, never under 65 m. Every 3 to 5 seconds a pulse of light runs off
+  down the cave and shows its shape, further than you could otherwise see.
+- **Cave-in** (`src/cavein.js`). Dust pours from the roof and a ring closes in on the spot for a second;
+  then rock comes down, a bit over 2 seconds ahead of you, and stays on the track as rubble with the
+  spikes' hit box. It uses the storm's `strikeSpot`, so there's always a way past, and boosts smash it.
+  The trickles of dust along the walls are harmless.
+
 **Adding surroundings:** a name in `SURROUNDINGS` (`vary.js`), an entry in `KINDS` and a method of
 the same name in `surroundings.js` that fills one 10 m cell with `put()`.
 
@@ -211,7 +225,8 @@ src/world.js      glitter sand, sky, ocean, and the instanced track view
 src/vary.js       which surroundings, caves and weather come when
 src/surroundings.js  the spike drop, cyber forest and undersea
 src/sequoias.js   the forest's trunks, limbs, leaves and ferns
-src/caves.js      the magma and motherboard caves: paint, light, chips, cinders, 1s and 0s
+src/caves.js      the magma and motherboard caves: paint, light, chips, cinders, 1s and 0s; blackouts
+src/cavein.js     dust, falling rock and rubble
 src/storm.js      lightning bolts, their warnings, and the fires
 src/sprites.js    glowing particles that move on the GPU (fire, embers, cinders, digits)
 src/fx.js         particles, wind streaks, flash, VR text panels, the ship, hand rings
@@ -236,7 +251,7 @@ repeat every 400 m, so the shift doesn't show.
 | `?sector=N` | Start at sector N (the start card has a list too). These runs don't set a best |
 | `?around=X` | Hold one set of surroundings: `sea`, `spikes`, `forest` or `reef`. Also on the start card; sets no best |
 | `?cave=X` | Hold one kind of cave: `rock`, `lava` or `circuit`. Same |
-| `?weather=X` | Hold one kind of weather: `clear`, `haze` or `storm`. Same |
+| `?weather=X` | Hold one kind of weather: `clear`, `haze` (`blackout` in caves) or `storm` (`cavein` in caves). Same |
 | `?auto` | Autopilot along the safe lane, firing full boosts (`?auto=1` or `2`: with that many crystals, `?auto=noboost`: never) |
 | `?stats` | fps and draw calls in the desktop HUD |
 | `?fb=0.8` | Render VR at 80% resolution |
@@ -247,9 +262,13 @@ repeat every 400 m, so the shift doesn't show.
 `restart(seed)`, `teleport(metres)`, `state` and `P` (the player). With `?auto`,
 `sim()` is a quick soak test of the generators: 24 seeds × 600 s all got through 21 km
 without boosts. With them, 20 did: a boost can leave you on the gorge's other ledge, where the
-autopilot doesn't dodge. In 200 non-stop storm runs of 45 s, 7 ended in a fire: each had open floor
-beside it, and the autopilot clipped the edge. Holding each kind of cave in turn, 14 seeds × 300 s
+autopilot doesn't dodge. In non-stop storm runs of 45 s, 5 of 439 ended in a fire starting from sector
+11, and 279 of 1,133 from sector 1. Every fire had open floor beside it: at low speed the autopilot
+drifts some 30 cm off its line and clips the edges. Holding each kind of cave in turn, 14 seeds × 300 s
 covered 129–137 km a time. The one crash was the autopilot clipping an obelisk in the gorge.
+
+In 4,974 passes through a cave-in, 65,179 rockfalls all landed at least 2.06 seconds ahead, and none
+blocked the way. 126 passes ended in rubble, the autopilot clipping an edge as it does with fires.
 
 The vibe drain was set with an autopilot that skips crystals at random (12 seeds, 200 s each).
 Missing 15% of them, about half the runs were still going at 5.5 km. Missing 30%, the typical run

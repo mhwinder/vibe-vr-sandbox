@@ -63,6 +63,10 @@ export const SKY = {
   stormAhead: 2.9, stormWarn: 0.75,
   stormEvery: [1.1, 2.4],   // seconds between bolts on the track
   stormFar: [0.7, 2.2],     // and between harmless ones in the distance
+  // the same two under rock: a blackout's seconds of view, and between pulses of light
+  darkSecs: 2.5, darkMin: 65, pulseEvery: [3.4, 5.2],
+  // and a cave-in: how far ahead the dust starts, its warning, and how often
+  caveAhead: 3.2, caveWarn: 1.05, caveEvery: [1.1, 2.4], caveFar: [0.6, 1.8],
 };
 
 export const VIEW = {

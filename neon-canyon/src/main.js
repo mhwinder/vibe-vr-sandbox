@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { BUILD, PLAYER, VIBE, BOOST, OCEAN, SKY, VR, VIEW } from './config.js';
 import { Track, ROW, STRAFE, GENS, SECTION_LEN, SPEED, JUMP_V, GRAVITY, speedAt, sectorOf, hueOf, C } from './track.js';
 import { TrackView, makeSkyMaterial, makeOceanMaterial, SUN_DIR, FOG_HEX, HUE, FLOOD, TIME, AIR, hueFog } from './world.js';
-import { CaveAir, CAVE_LIGHT } from './caves.js';
-import { Variety, SURROUNDINGS, CAVES, WEATHER } from './vary.js';
+import { CaveAir, CAVE_LIGHT, DARK } from './caves.js';
+import { DUST } from './cavein.js';
+import { Variety, SURROUNDINGS, CAVES, WEATHER, IN_CAVE } from './vary.js';
 import { SEA_ABOVE, lostBelow } from './surroundings.js';
 import { StormView } from './storm.js';
 import { Particles, Wind, Flash, Panel, Dash, makeShip, makeGlove } from './fx.js';
@@ -16,7 +17,7 @@ const HW = PLAYER.halfWidth, PH = PLAYER.height, HD = PLAYER.halfDepth;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BEST_KEY = 'neon-canyon-best-v2';   // v2: scores from before the crystals were thinned out don't compare
-const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fire: 'BURNED', vibe: 'OUT OF VIBE' };
+const DEATHS = { crash: 'HEAD-ON CRASH', spikes: 'SPIKED', fire: 'BURNED', rubble: 'CAVED IN', vibe: 'OUT OF VIBE' };
 const FULL = BOOST.time.length;   // boost crystals the gauge holds
 const _glow = new THREE.Color(0x0b7f96), _k = new THREE.Color();
 const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
@@ -106,7 +107,7 @@ class Game {
     // ?sector=N, or the start card's list
     this.startSector = Math.max(0, (parseInt(params.get('sector'), 10) || 1) - 1);
     this.seaY = OCEAN.y;
-    this.force = { surroundings: SURROUNDINGS[params.get('around')] ? params.get('around') : '', cave: CAVES[params.get('cave')] ? params.get('cave') : '', weather: WEATHER[params.get('weather')] ? params.get('weather') : '' };
+    this.force = { surroundings: SURROUNDINGS[params.get('around')] ? params.get('around') : '', cave: CAVES[params.get('cave')] ? params.get('cave') : '', weather: Object.keys(IN_CAVE).find(k => [k, IN_CAVE[k]].includes(params.get('weather'))) ?? '' };
     this.time = 0;
     this.last = performance.now();
     this.paused = false;
@@ -139,7 +140,12 @@ class Game {
     this.haze = this.vary.weather(sectorOf(s).idx) === 'haze' ? 1 : 0;
     this.cloud = this.vary.weather(sectorOf(s).idx) === 'storm' ? 1 : 0;
     this.flashT = 0;
+    this.out = this.lightsOut(s) ? 1 : 0;
+    this.pulse = null; this.pulseT = 1.5;
   }
+
+  // Has the power gone? You get a second in the light first.
+  lightsOut(s) { const { idx } = sectorOf(s); return this.vary.weather(idx) === 'blackout' && s - idx * SECTION_LEN > 45; }
 
   // k: how deep in a cave you are, 0 to 1. The sky's light goes out and your lamp takes over.
   setAir(dt, k) {
@@ -149,43 +155,70 @@ class Game {
     this.haze = toward(this.haze, this.vary.weather(sec) === 'haze' ? 1 : 0, dt / 3);
     this.cloud = toward(this.cloud, this.vary.weather(sec) === 'storm' ? 1 : 0, dt / 3);
     this.flashT = Math.max(0, this.flashT - dt * 3.5);
+    const off = this.lightsOut(s);
+    if (off && this.out === 0 && this.state === 'run') this.audio.powerDown();
+    this.out = toward(this.out, off ? 1 : 0, dt / 1.3);
+    // the lights sink, come half back, and die
+    const o = this.out, dark = k * (o < 0.3 ? o / 0.3 * 0.8 : o < 0.55 ? 0.8 - (o - 0.3) * 1.8 : 0.35 + (o - 0.55) / 0.45 * 0.65);
     const u = this.under, h = this.haze, out = 1 - k;
     const { flooded, look } = this.view.cliff, light = CAVE_LIGHT[look], g = light ? k : 0;
     const f = flooded || look === 'lava' ? k : 0;   // 1 deep in the grotto, or in lava
     const mix = (a, b) => a + (b - a) * k;
     AIR.value.set(h, u, this.flashT * out, this.cloud);
     // in the grotto the sea rises and lights the rock from below; undersea it's over your head
-    FLOOD.value = Math.max(f, 0.6 * u);
+    FLOOD.value = Math.max(f, 0.6 * u) * (1 - 0.5 * dark);
     this.seaY = OCEAN.y + (OCEAN.flooded - OCEAN.y) * f;
     this.hemi.color.setHex(0x6a4a8a).lerp(_k.setHex(light?.sky ?? 0), g);
     this.hemi.groundColor.setHex(0x08060e).lerp(_glow, Math.max(f, u * 0.6)).lerp(_k.setHex(light?.ground ?? 0), g);
     this.hemi.intensity = mix(0.8, 0.9) + (light ? light.hemi * g : 1.6 * f) + 0.9 * u * out + 3.5 * this.flashT * out;
-    this.sun.intensity = mix(1.7 * (1 - 0.45 * Math.max(h, u)), 0.12);
-    this.fill.intensity = mix(0.7, 1.3) + 0.5 * u * out;
-    this.lamp.intensity = mix(45, 130) * (1 - g + g * (light?.lampK ?? 1));
+    this.hemi.intensity *= 1 - 0.9 * dark;
+    this.sun.intensity = mix(1.7 * (1 - 0.45 * Math.max(h, u)), 0.12) * (1 - 0.7 * dark);
+    this.fill.intensity = (mix(0.7, 1.3) + 0.5 * u * out) * (1 - 0.92 * dark);
+    this.lamp.intensity = mix(45, 130) * (1 - g + g * (light?.lampK ?? 1)) * (1 - 0.6 * dark);
     this.lamp.color.setHex(0xa8ecff).lerp(_k.setHex(light?.lamp ?? 0), g);
-    this.caveFog = { wood: this.wood * 0.75, cave: light, k: g };
-    this.lamp.distance = mix(40, 60);
-    this.scene.environmentIntensity = mix(0.6, 0.4);
+    this.caveFog = { wood: this.wood * 0.75, cave: light, k: g, dark };
+    this.lamp.distance = mix(40, 60) * (1 - 0.35 * dark);
+    this.scene.environmentIntensity = mix(0.6, 0.4) * (1 - 0.8 * dark);
     // haze: about three seconds of view, whatever your speed
     const see = Math.max(SKY.hazeMin, speedAt(s) * SKY.hazeSecs);
     const near = THREE.MathUtils.lerp(VIEW.fogNear, see * 0.3, h), far = THREE.MathUtils.lerp(VIEW.fogFar, see, h);
+    const seeDark = Math.max(SKY.darkMin, speedAt(s) * SKY.darkSecs);
     this.scene.fog.near = mix(near * (1 - 0.45 * u), 20);
-    this.scene.fog.far = mix(far * (1 - 0.1 * u), VIEW.caveFogFar);
+    this.scene.fog.far = THREE.MathUtils.lerp(mix(far * (1 - 0.1 * u), VIEW.caveFogFar), seeDark, dark);
     this.applyFogHue();
+    this.tickPulse(dt, dark);
   }
 
-  // Bolts on the track ahead, and harmless ones off in the distance.
+  // In a blackout, a pulse of light runs off down the cave every few seconds.
+  tickPulse(dt, dark) {
+    const P = this.P;
+    if (dark > 0.9 && !this.pulse && (this.pulseT -= dt) <= 0) {
+      this.pulse = { s: P.s - 4, t: 0 };
+      this.pulseT = SKY.pulseEvery[0] + Math.random() * (SKY.pulseEvery[1] - SKY.pulseEvery[0]);
+      if (this.state === 'run') this.audio.sweep();
+    }
+    const p = this.pulse;
+    if (p) { p.t += dt; p.s += (P.speed + 85) * dt; if (p.t > 3) this.pulse = null; }
+    DARK.value.set(dark, p ? -(p.s - this.origin) : -1e6, p ? Math.min(1, p.t * 4) * Math.min(1, (3 - p.t) / 1.2) : 0);
+  }
+
+  // Bolts on the track ahead, and harmless ones off in the distance. In a cave-in it's rock.
   tickStorm(dt) {
     const P = this.P, spd = speedAt(P.s);
     for (const w of this.pending) w.t -= dt;
     const landing = this.pending.filter(w => w.t <= 0);
     this.pending = this.pending.filter(w => w.t > 0);
-    for (const w of landing) this.boltLands(w);
-    if (this.state !== 'run' || this.vary.weather(sectorOf(P.s).idx) !== 'storm') return;
+    for (const w of landing) { if (w.rock) this.rockLands(w); else this.boltLands(w); }
+    const weather = this.vary.weather(sectorOf(P.s).idx), rock = weather === 'cavein';
+    if (this.state !== 'run' || !(rock || weather === 'storm')) return;
     const every = ([a, b]) => a + Math.random() * (b - a);
     const top = this.view.around.kind === 'reef' ? SEA_ABOVE : 85;
-    if ((this.farT -= dt) <= 0) {
+    if ((this.farT -= dt) <= 0 && rock) {
+      this.farT = every(SKY.caveFar);
+      const s = P.s + 30 + Math.random() * 80, row = this.track.rows.get(Math.floor(s / ROW));
+      if (row?.cave) this.view.caveIn.trickle(Math.random() < 0.5 ? row.eL + 0.4 : row.eR - 0.4, s);   // by the walls
+      if (Math.random() < 0.5) this.audio.rumble(0.3);
+    } else if (this.farT <= 0) {
       this.farT = every(SKY.stormFar);
       const x = P.x + (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 110);
       this.storm.strike(x, this.view.around.kind === 'sea' ? this.seaY : this.view.around.bed, P.s + 90 + Math.random() * 130, top, false);
@@ -194,26 +227,26 @@ class Game {
     }
     if ((this.boltT -= dt) <= 0 && !this.shield) {
       this.boltT = 0.15;   // no good spot: try again shortly
-      const row = Math.floor((P.s + spd * SKY.stormAhead) / ROW);
+      const warn = rock ? SKY.caveWarn : SKY.stormWarn, row = Math.floor((P.s + spd * (rock ? SKY.caveAhead : SKY.stormAhead)) / ROW);
       for (let k = 0; k < 4; k++) {
         const r = this.track.rows.get(row + k);
         if (!r || !r.floor.length || r.sec !== this.sector) continue;
         // half of them come for you; the rest land anywhere
         const f = r.floor[Math.floor(Math.random() * r.floor.length)];
         const x = Math.random() < 0.5 ? P.x + (Math.random() - 0.5) * 2 : f[0] + Math.random() * (f[1] - f[0]);
-        const spot = this.track.strikeSpot(row + k, x, 1.7 + Math.random() * 1.7, spd);
+        const spot = this.track.strikeSpot(row + k, x, 1.7 + Math.random() * 1.7, spd, rock);
         // warnings still on their way count as hazards too
         if (!spot || this.pending.some(w => Math.abs(w.i - spot.i) < 12)) continue;
-        this.pending.push({ ...spot, t: SKY.stormWarn, warn: SKY.stormWarn });
-        this.audio.charge(SKY.stormWarn);
-        this.boltT = every(SKY.stormEvery);
+        this.pending.push({ ...spot, t: warn, warn, rock });
+        if (rock) this.audio.sift(warn); else this.audio.charge(warn);
+        this.boltT = every(rock ? SKY.caveEvery : SKY.stormEvery);
         break;
       }
     }
   }
 
   boltLands(w) {
-    this.track.ignite(w);
+    this.track.land(w, 'fires', 'fire');
     const x = (w.x0 + w.x1) / 2, z = -(w.s - this.origin);
     this.storm.strike(x, 0, w.s, this.view.around.kind === 'reef' ? SEA_ABOVE : 85, true);
     this.fx.burst(60, x, 0.2, z, 0xbff4ff, 9, { up: 3, life: 0.8, grav: 14 });
@@ -221,6 +254,14 @@ class Game {
     this.lightUp(0.8);
     this.audio.thunder(1);
     this.input.pulse(0.35, 70);
+  }
+
+  rockLands(w) {
+    this.track.land(w, 'rubble', 'rubble');
+    const x = (w.x0 + w.x1) / 2, z = -(w.s - this.origin), dust = DUST[this.view.cliff.look][1];
+    this.fx.burst(70, x, 0.3, z, dust, 6, { up: 2.5, life: 1.1, grav: 9 });
+    this.audio.rumble(1);
+    this.input.pulse(0.4, 110);
   }
 
   // Flashes are soft and never come faster than about three a second.
@@ -274,7 +315,8 @@ class Game {
     this.track.ensure(pr + VIEW.planRows);
     this.track.prune(pr - VIEW.behindRows);
     if (this.startSector > 0) this.P.x = this.track.rows.get(pr).lane;
-    this.pending = [];      // lightning on its way to the track
+    this.pending = [];      // lightning, or rock, on its way to the track
+    this.view.caveIn.clear();
     this.boltT = 2; this.farT = 1;
     this.settleAir();
     this.ship.visible = true;
@@ -343,7 +385,7 @@ class Game {
       this.fx.burst(120, P.x, P.y + 0.4, z - 0.6, C.magenta, 12, { life: 1.6, grav: 10 });
       this.fx.burst(90, P.x, P.y + 0.4, z - 0.6, C.cyan, 9, { life: 1.6, grav: 10 });
       this.fx.burst(60, P.x, P.y + 0.4, z - 0.6, C.orange, 14, { life: 1.0, grav: 6 });
-      this.flash.hit(kind === 'spikes' || kind === 'fire' ? 0xff1f4b : 0xffffff, 0.85);
+      this.flash.hit(['spikes', 'fire', 'rubble'].includes(kind) ? 0xff1f4b : 0xffffff, 0.85);
       this.input.pulse(1, 400);
     }
     const sc = this.score();
@@ -427,7 +469,7 @@ class Game {
     }
 
     if (!this.shield) for (const row of rows) for (const hz of row.hazards) {
-      if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die(hz.fire ? 'fire' : 'spikes'); return; }
+      if (P.x + HW > hz.x0 && P.x - HW < hz.x1 && P.y < hz.y1 && P.s + HD > hz.s0 && P.s - HD < hz.s1) { this.die(hz.by ?? 'spikes'); return; }
     }
     if (P.y < (this.overSea ? this.seaY + PLAYER.deathDrop : lostBelow(this.here.kind))) this.die('fall');
   }
@@ -721,7 +763,8 @@ class Game {
     this.setAir(dt, dark);
     this.caveAir.update(this.view.cliff.look, this.view.cliff.near, P.s, P.x, -(P.s - this.origin));
     this.view.around.update(this.track, P.s, this.origin, P.x, -(P.s - this.origin));
-    this.storm.update(dt, this.track, this.origin, pr + VIEW.aheadRows, this.pending);
+    this.storm.update(dt, this.track, this.origin, pr + VIEW.aheadRows, this.pending.filter(w => !w.rock));
+    this.view.caveIn.update(dt, this.track, this.origin, pr + VIEW.aheadRows, this.pending.filter(w => w.rock), this.view.cliff.look);
     this.view.updateGems(this.track, this.origin, this.time);
 
     const z = -(P.s - this.origin);
@@ -872,10 +915,10 @@ class Game {
       again();
     });
 
-    for (const [id, key, all] of [['opt-around', 'surroundings', SURROUNDINGS], ['opt-cave', 'cave', CAVES], ['opt-weather', 'weather', WEATHER]]) {
+    for (const [id, key, all] of [['opt-around', 'surroundings', SURROUNDINGS], ['opt-cave', 'cave', CAVES], ['opt-weather', 'weather', IN_CAVE]]) {
       const el = document.getElementById(id);
       el.add(new Option('AS IT COMES', ''));
-      for (const k of Object.keys(all)) el.add(new Option(all[k].name || { sea: 'OPEN SEA', rock: 'BARE ROCK', clear: 'CLEAR' }[k], k));
+      for (const k of Object.keys(all)) el.add(new Option(all[k].name || { sea: 'OPEN SEA', rock: 'BARE ROCK', clear: 'CLEAR', haze: 'HAZE / BLACKOUT', storm: 'STORM / CAVE-IN' }[k], k));
       el.value = this.force[key];
       el.addEventListener('change', () => { this.force[key] = el.value; again(); });
     }

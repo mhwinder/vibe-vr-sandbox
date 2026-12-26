@@ -225,6 +225,38 @@ export class Synth {
     const o = this.osc('sawtooth', 180, t, secs, g); o.frequency.exponentialRampToValueAtTime(1500, t + secs);
   }
 
+  // rock coming down: a thud, and stones settling. near as for thunder
+  rumble(near) {
+    if (!this.ctx) return;
+    const t = this.now() + (1 - near) * 0.3, dur = 0.7 + (1 - near) * 1.1;
+    const g = this.ctx.createGain(); this.env(g, t, 0.01 + (1 - near) * 0.3, 0.2 + near * 0.6, dur);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(160 + near * 900, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur);
+    lp.connect(g); g.connect(this.sfx);
+    this.noiseSrc(t, Math.min(1.9, dur)).connect(lp);
+    if (near < 1) return;
+    const b = this.ctx.createGain(); this.env(b, t, 0.004, 0.7, 0.35); b.connect(this.sfx);
+    const o = this.osc('sine', 85, t, 0.4, b); o.frequency.exponentialRampToValueAtTime(32, t + 0.3);
+  }
+
+  // the hiss of dust before it
+  sift(secs) {
+    if (!this.ctx) return;
+    const t = this.now(), g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + secs); g.gain.setValueAtTime(0.0001, t + secs + 0.01);
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(4200, t); bp.frequency.exponentialRampToValueAtTime(900, t + secs);
+    bp.connect(g); g.connect(this.sfx);
+    this.noiseSrc(t, Math.min(1.9, secs)).connect(bp);
+  }
+
+  // a pulse of light setting off down a dark cave
+  sweep() {
+    if (!this.ctx) return;
+    const t = this.now(), g = this.ctx.createGain(); this.env(g, t, 0.25, 0.16, 1.1); g.connect(this.sfx); g.connect(this.echo);
+    const o = this.osc('sine', 110, t, 1.4, g); o.frequency.exponentialRampToValueAtTime(330, t + 1.2);
+  }
+
   // a sour drop when a crystal gets away
   miss() {
     if (!this.ctx) return;

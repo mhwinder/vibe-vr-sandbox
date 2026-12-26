@@ -66,7 +66,7 @@ function subtract(A, B) {
   return out.filter(a => a[1] - a[0] > 0.05);
 }
 
-// What a strip of spikes (or fire) from x0 to x1 hits.
+// What a strip of spikes (or fire, or rubble) from x0 to x1 hits.
 function spikeBox(x0, x1, s) { return { x0: x0 + 0.15, x1: x1 - 0.15, y0: -1, y1: 0.55, s0: s - 0.3, s1: s + 0.3 }; }
 
 function grayHex(v) { const c = Math.round(clamp(v, 0, 1) * 255); return (c << 16) | (c << 8) | c; }
@@ -562,7 +562,7 @@ export class Track {
     }
     const row = {
       i, s0: dist, s1: dist + ROW,
-      sand: [], solids: [], hazards: [], neon: [], shapes: [], spikes: [], fires: [], crystals: [], floor: [],
+      sand: [], solids: [], hazards: [], neon: [], shapes: [], spikes: [], fires: [], rubble: [], crystals: [], floor: [],
     };
     st.gen.row(this, row, d, spd);
     row.cx = st.cx; row.cave = !!st.gen.cave; row.open = !!st.gen.open; row.sec = sec;
@@ -776,9 +776,9 @@ export class Track {
   // Could a bolt land on row i, w wide around x? Returns where its fire would burn, or null.
   // Off the safe lane it can land beside it. On the lane it has to be jumpable, so there must be
   // clear floor for a run-up and a landing, both for this fire and for whatever is before it.
-  strikeSpot(i, x, w, spd) {
+  strikeSpot(i, x, w, spd, cave = false) {
     const row = this.rows.get(i);
-    if (!row || row.cave || row.hazards.length) return null;
+    if (!row || row.cave !== cave || row.hazards.length) return null;
     const f = row.floor.find(p => x > p[0] && x < p[1]);
     if (!f) return null;
     const x0 = Math.max(f[0] + 0.1, x - w / 2), x1 = Math.min(f[1] - 0.1, x + w / 2);
@@ -796,12 +796,13 @@ export class Track {
     return { i, x0, x1, s: row.s0 + ROW / 2 };
   }
 
-  // The bolt has landed: a strip of fire, the same size to hit as a strip of spikes.
-  ignite({ i, x0, x1, s }) {
+  // The bolt has landed, or the roof: a strip of 'fires' or 'rubble', the same size to hit as a
+  // strip of spikes. by: how it kills you.
+  land({ i, x0, x1, s }, what, by) {
     const row = this.rows.get(i);
     if (!row) return;
-    row.fires.push({ x0, x1, s });
-    row.hazards.push({ ...spikeBox(x0, x1, s), fire: true });
+    row[what].push({ x0, x1, s });
+    row.hazards.push({ ...spikeBox(x0, x1, s), by });
     this.lineX(row, x0, x1, s - 0.55, C.red, 0.03);
     row.neon[row.neon.length - 1].keep = true;
     this.version++;
@@ -809,7 +810,7 @@ export class Track {
 
   clearSpikes(row) {
     if (!row.hazards.length) return;
-    row.hazards = []; row.spikes = []; row.fires = [];
+    row.hazards = []; row.spikes = []; row.fires = []; row.rubble = [];
     row.neon = row.neon.filter(o => !o.keep);   // their red line
     this.version++;
   }

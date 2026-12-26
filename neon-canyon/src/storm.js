@@ -7,6 +7,13 @@ const SEGS = 12, PER = 26, BOLTS = 5, FIRES = 16, FLAMES = 70;
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
 
+// A warning on the floor: a ring that closes in on the spot (whoever uses it sets its size).
+export function closingRing(scene, color) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  m.frustumCulled = false; m.visible = false; scene.add(m);
+  return m;
+}
+
 export class StormView {
   constructor(scene) {
     // each bolt is a chain of bars: a thin white core in a fat, faint sheath
@@ -15,13 +22,8 @@ export class StormView {
     this.sheath = inst(bar, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), BOLTS * PER);
     this.sheath.renderOrder = 7;
     this.bolts = [];
-    // the warning: a ring closing in on the spot
-    this.rings = Array.from({ length: 3 }, () => {
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xc8f4ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      m.frustumCulled = false; m.visible = false; scene.add(m);
-      return m;
-    });
-    // and a flickering thread down from the sky, so you can see it from far off
+    this.rings = Array.from({ length: 3 }, () => closingRing(scene, 0xc8f4ff));
+    // with each warning, a flickering thread down from the sky, so you can see it from far off
     this.beams = this.rings.map(() => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 6, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
       m.frustumCulled = false; m.visible = false; scene.add(m);

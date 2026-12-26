@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { FLOOR_Y0, C } from './track.js';
 import { Surroundings } from './surroundings.js';
-import { CAVE, CAVE_GLSL, CAVE_PAINT, LAVA_SEA, caveUniforms, circuitGeos, circuitPart, setCave } from './caves.js';
+import { CAVE, CAVE_GLSL, CAVE_PAINT, DARK, LAVA_SEA, caveUniforms, circuitGeos, circuitPart, setCave } from './caves.js';
+import { CaveInView } from './cavein.js';
 
 // World-space patterns (sand texture, ocean waves, strata) all repeat every 400 m along z,
 // so shifting the world origin back by 400 m (see VIEW.rebase) is invisible.
@@ -49,10 +50,12 @@ const _hsl = {}, _a = new THREE.Color(), _b = new THREE.Color(), REEF_HEX = 0x07
 // Mixed as plain sRGB numbers, like the sky shader does, so the two match at the horizon.
 export const HORIZON = { value: new THREE.Vector3() };
 const raw = (c, hex) => c.setHex(hex, THREE.LinearSRGBColorSpace);
-// air.wood: how much forest mist, 0 to 1. air.cave, air.k: the light of a lava or circuit cave, and how deep in it you are.
+// air.wood: how much forest mist, 0 to 1. air.cave, air.k: the light of a lava or circuit cave, and
+// how deep in it you are. air.dark: how blacked out.
 export function hueFog(color, turns, air) {
   raw(_a, FOG_HEX).lerp(raw(_b, WOOD_HEX), air.wood).lerp(raw(_b, REEF_HEX), AIR.value.y).lerp(raw(_b, FLASH_HEX), AIR.value.z * 0.45);
   if (air.cave) _a.lerp(raw(_b, air.cave.fog), air.k);
+  _a.multiplyScalar(1 - 0.88 * (air.dark || 0));
   HORIZON.value.set(_a.r, _a.g, _a.b);
   color.setRGB(_a.r, _a.g, _a.b, THREE.SRGBColorSpace).getHSL(_hsl, THREE.SRGBColorSpace);
   return color.setHSL((_hsl.h + turns) % 1, _hsl.s, _hsl.l, THREE.SRGBColorSpace);
@@ -141,14 +144,14 @@ function sandMaterial(tex, cave, bark) {
         float lit = pow(net, 9.0) * 0.5 + 0.06;
         // on everything but the track's floor; fading as it climbs
         lit *= (1.0 - 0.88 * step(0.5, vTpN.y) * step(abs(vTpW.y), 0.3)) * (1.0 - 0.5 * smoothstep(0.0, 14.0, vTpW.y));
-        outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood * (1.0 - cvIn * (uCave.z + 0.7 * uCave.w));
-        cvLava += vec3(0.5, 0.11, 0.01) * lit * uFlood * cvIn * uCave.z;
+        outgoingLight += vec3(0.03, 0.24, 0.58) * lit * uFlood * cvPower * (1.0 - cvIn * (uCave.z + 0.7 * uCave.w));
+        cvLava += vec3(0.5, 0.11, 0.01) * lit * uFlood * cvPower * cvIn * uCave.z;
       }
       outgoingLight += cvGlow;
       outgoingLight = mix(outgoingLight, uAbyssCol, uAbyss.z * smoothstep(uAbyss.x, uAbyss.y, vTpW.y));
       #include <opaque_fragment>
       gl_FragColor.rgb = hueShift(gl_FragColor.rgb) + cvLava;`)
-      .replace('#include <fog_fragment>', ABOVE_GLSL('vTpW.y'))
+      .replace('#include <fog_fragment>', ABOVE_GLSL('vTpW.y') + '\n      gl_FragColor.rgb += hueShift(cvPulse);')
       // circuit board is flat and a bit shiny
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor = mix(roughnessFactor, 0.55, cvBoard);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n      normal = normalize(mix(normal, nonPerturbedNormal, 0.9 * cvBoard));')
@@ -232,7 +235,7 @@ const K = (Math.PI * 2 / 400).toFixed(8);
 export function makeOceanMaterial(renderer) {
   return new THREE.ShaderMaterial({
     // (merge copies its values, so the shared hue goes in after it)
-    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD, uClip: { value: 0 }, uCave: CAVE, uLavaTex: caveUniforms(renderer).uLavaTex },
+    uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uSun: { value: SUN_DIR } }]), uHue: HUE, uFlood: FLOOD, uClip: { value: 0 }, uCave: CAVE, uDark: DARK, uLavaTex: caveUniforms(renderer).uLavaTex },
     fog: true, side: THREE.DoubleSide,   // seen from below, undersea
     vertexShader: /* glsl */`
       uniform float uTime;
@@ -479,6 +482,7 @@ export class TrackView {
     const circuit = circuitGeos();
     for (const [k, max] of [['can', 420], ['chip', 420], ['stick', 900]]) this.shapes[k] = [inst(circuit[k].solid, sandMat, max), inst(circuit[k].frame, neonMat, max)];
     this.cliff = new Cliff(scene, sandMat, neonMat, rock);
+    this.caveIn = new CaveInView(scene, sandMat, neonMat);
     this.around = new Surroundings(scene, renderer, { sand: sandMat, neon: neonMat, bark }, rockGeo(0.009));   // thinner lines: they're huge
     this.keep = new THREE.InstancedBufferAttribute(new Float32Array(4500), 1);
     this.neon.geometry.setAttribute('aKeep', this.keep);

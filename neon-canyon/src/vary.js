@@ -18,7 +18,9 @@ export const CAVES = {
   lava: { name: 'MAGMA', lost: 'LOST TO THE LAVA' },
   circuit: { name: 'MOTHERBOARD', lost: 'SHORT CIRCUIT' },
 };
-export const WEATHER = { clear: { name: '' }, haze: { name: 'HAZE' }, storm: { name: 'STORM' } };
+export const WEATHER = { clear: { name: '' }, haze: { name: 'HAZE' }, storm: { name: 'STORM' }, blackout: { name: 'BLACKOUT' }, cavein: { name: 'CAVE-IN' } };
+// what each kind of weather is under rock
+export const IN_CAVE = { clear: 'clear', haze: 'blackout', storm: 'cavein' };
 
 const genOf = idx => GENS[idx % GENS.length];
 const CAVE_ZONES = GENS.filter(g => g.cave).length;
@@ -46,6 +48,8 @@ export class Variety {
     this.caveRng = mulberry32(seed ^ 0xcafe);
     this.looks = [...Array(CAVE_ZONES).fill('rock'), ...shuffled(['lava', 'circuit'], this.caveRng)];   // the second trip has one of each
     this.skies = Array(OPEN).fill('clear');
+    this.roofRng = mulberry32(seed ^ 0xd057);
+    this.roofs = [...Array(CAVE_ZONES).fill('clear'), ...shuffled(['blackout', 'cavein'], this.roofRng)];
   }
 
   // Drawn from shuffled bags, so everything turns up, and never the same surroundings twice running.
@@ -73,7 +77,12 @@ export class Variety {
   }
 
   weather(idx) {
-    if (genOf(idx).cave) return 'clear';
+    if (genOf(idx).cave) {
+      if (this.force.weather) return IN_CAVE[this.force.weather];
+      const n = countBefore(idx, g => g.cave);
+      while (this.roofs.length <= n) this.roofs.push(...shuffled(['blackout', 'cavein', 'clear', this.roofRng() < 0.5 ? 'blackout' : 'cavein'], this.roofRng));
+      return this.roofs[n];
+    }
     if (this.force.weather) return this.force.weather;
     const n = countBefore(idx, g => !g.cave);
     while (this.skies.length <= n) this.skies.push(...shuffled(['storm', 'haze', 'clear', this.rng() < 0.5 ? 'storm' : 'haze'], this.rng));
@@ -97,7 +106,8 @@ export class Variety {
   title(idx) {
     const gen = genOf(idx), out = [gen.name];
     if (gen.cave) out.push(CAVES[this.cave(idx)].name);
-    else out.push(SURROUNDINGS[this.at((idx + 0.5) * SECTION_LEN).kind].name, WEATHER[this.weather(idx)].name);
+    else out.push(SURROUNDINGS[this.at((idx + 0.5) * SECTION_LEN).kind].name);
+    out.push(WEATHER[this.weather(idx)].name);
     return out.filter(Boolean).join(' · ');
   }
 }

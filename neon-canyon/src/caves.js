@@ -15,6 +15,9 @@ export function setCave(cave, origin) {
   else CAVE.value.set(-(cave.s0 - origin), -(cave.s1 - origin), cave.look === 'lava' ? 1 : 0, cave.look === 'circuit' ? 1 : 0);
 }
 
+// A blackout. x: how dark, 0 to 1. y: how far a pulse of light has got (world z). z: how bright it is.
+export const DARK = { value: new THREE.Vector3() };
+
 // The light deep inside each. ground: lights things from below. hue: the world's hue is held at
 // this in there (lava is always lava, and the original palette stands out best against it).
 export const CAVE_LIGHT = {
@@ -142,25 +145,29 @@ let tex = null;
 export function caveUniforms(renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   tex ??= { uLavaTex: { value: lavaTexture(aniso) }, uCircuitTex: { value: circuitTexture(aniso) } };
-  return { uCave: CAVE, ...tex };
+  return { uCave: CAVE, uDark: DARK, ...tex };
 }
 
 // ── Shader code ───────────────────────────────────────────────────────────────
 
 export const CAVE_GLSL = /* glsl */`
-  uniform vec4 uCave; uniform sampler2D uLavaTex;
+  uniform vec4 uCave; uniform vec3 uDark; uniform sampler2D uLavaTex;
   // t: 0 is cold rock, 0.5 glows orange, 1 is almost white
   vec3 lavaCol(float t) {
     return mix(vec3(0.42, 0.02, 0.0), vec3(1.0, 0.27, 0.02), smoothstep(0.1, 0.55, t)) * min(1.0, t * 1.7) + vec3(0.35, 0.4, 0.12) * smoothstep(0.6, 1.0, t);
   }
   float inCave(float z) { return smoothstep(-1.0, 4.0, uCave.x - z) * smoothstep(-1.0, 4.0, z - uCave.y); }
+  // the pulse: a sharp front, and a glow dying away behind it
+  float pulseAt(float z) { float d = z - uDark.y; return uDark.z * smoothstep(-0.5, 1.5, d) * exp(-max(0.0, d) * 0.045); }
+  // how much of the cave's own light is on at z
+  float powerAt(float z, float least) { return 1.0 - uDark.x * (1.0 - max(least, pulseAt(z))); }
 `;
 
 // For the sand shader, once it knows its colour. Works out cvGlow (light that turns with the
 // world's hue) and cvLava (light that doesn't), and repaints diffuseColor.
 // The track's floor stays dark and plain, so what's on it reads as well as it does anywhere.
 export const CAVE_PAINT = /* glsl */`
-  float cvIn = 0.0, cvBoard = 0.0; vec3 cvGlow = vec3(0.0), cvLava = vec3(0.0);
+  float cvIn = 0.0, cvBoard = 0.0, cvPower = 1.0; vec3 cvGlow = vec3(0.0), cvLava = vec3(0.0), cvPulse = vec3(0.0);
   if (uCave.z + uCave.w > 0.0) {
     cvIn = inCave(vTpW.z);
     float along = uCave.x - vTpW.z, y = vTpW.y;
@@ -208,6 +215,15 @@ export const CAVE_PAINT = /* glsl */`
       cvGlow = mix(cvGlow, wire * (vec3(0.0, 0.3, 0.2) * 0.5 + vec3(0.1, 0.9, 0.62) * bit), kerb);
       cvGlow *= mix(1.0, 0.1, ground) * cvIn;
     }
+  }
+  if (uDark.x > 0.0) {
+    cvPower = powerAt(vTpW.z, 0.06);
+    cvGlow *= cvPower; cvLava *= cvPower;
+    // the pulse lights bare rock too, and goes on over the fog, so you see the cave's shape a long way off
+    vec3 tint = uCave.z > 0.0 ? vec3(1.0, 0.36, 0.06) : uCave.w > 0.0 ? vec3(0.1, 1.0, 0.62) : vec3(0.12, 0.72, 1.0);
+    float level = step(0.99, vTpN.y) * step(abs(vTpW.y), 0.3);
+    float front = exp(-abs(vTpW.z - uDark.y - 1.0) * 0.9) * uDark.z;
+    cvPulse = tint * uDark.x * inCave(vTpW.z) * mix(1.0, 0.35, level) * (pulseAt(vTpW.z) * (0.09 + 0.3 * tpVert * tpStrata * tpStrata) + front * 0.85);
   }`;
 
 // For the ocean: molten rock between the cave's mouths. col is final (sRGB) by now.
@@ -218,7 +234,7 @@ export const LAVA_SEA = /* glsl */`
     vec4 a = texture2D(uLavaTex, p * 0.05 + bend * 0.45 + vec2(uTime * 0.006, 0.0)), b = texture2D(uLavaTex, p * 0.16 - bend * 0.6 - vec2(0.0, uTime * 0.012));
     float t = 0.16 + 0.5 * a.a * a.a + 0.4 * a.r + 0.22 * b.r * b.r + 0.3 * smoothstep(0.5, 0.85, a.g) + 0.1 * vH;
     vec3 molten = pow(lavaCol(t * (0.9 + 0.1 * sin(uTime * 0.9 + a.g * 12.0))), vec3(0.6));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, molten, inCave(vW.z));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, molten * powerAt(vW.z, 0.3), inCave(vW.z));
   }`;
 
 // ── The circuit's parts ───────────────────────────────────────────────────────

@@ -48,13 +48,17 @@ Tags: **[You]** needs you (Dreamhost, the headset, GitHub settings). **[Claude]*
         the URL and say which helped.
       - Flying into a cloud (it whites out) and brushing through treetops (slows you, rumbles).
 
-- [ ] **[You]** Neon Canyon v0.6, the lava and circuit caves and the sequoias (hold one with "caves" and
+- [ ] **[You]** Neon Canyon v0.6, the lava and circuit caves, cave weather and the sequoias (hold one with "caves" and
       "around" on the start card, with "start at" 3 or 6 for a cave):
       - Frame rate in all three, looking up in the forest above all: leaves many layers deep are the
         kind of thing that slows a headset. If it drops, say where, and whether `?fb=0.8` helps.
       - Magma: too bright, or too busy to read? Do the pink column edges and red spikes stand out from
         the orange? Are the cinders near your face nice or annoying?
       - Motherboard: do the thin lines shimmer as you move? Can you read the 1s and 0s? Enough of them?
+      - Cave-in (weather "STORM / CAVE-IN"): is the dust and the ring enough warning? Too much rock, or too
+        little (`SKY.caveEvery`)? Does rubble read as deadly?
+      - Blackout ("HAZE / BLACKOUT"): dark enough to be fun, or just unfair (`SKY.darkSecs`)? Are the
+        pulses of light comfortable, and do they help?
       - Sequoias: do they feel huge? Is the canopy too low or too green?
 - [ ] **[You]** Neon Canyon v0.5, the dashboard, draining vibe and boosts at any level (numbers in
       `neon-canyon/src/config.js`):
@@ -158,14 +162,11 @@ On hold until the watch game is open source and in the Connect IQ store, which m
       other birds and frogs, fish jumping, dragonflies; sounds of the swamp (frogs, insects);
       time of day; a duck's reflection under you in VR; back into other biomes (Regions had
       city, farm and highlands).
-- [ ] **[Both]** Neon Canyon: more variety for the caves. Magma and Motherboard are built (v0.6).
+- [ ] **[Both]** Neon Canyon: more variety for the caves. Magma, Motherboard and cave weather are built (v0.6).
       Claude's other suggestions, to pick from:
       - **More kinds of cave:** *Geode* (walls of big glowing crystals; must not look like the ones
         you collect), *Glowcap* (giant neon mushrooms, drifting spores), *Buried City* (old neon signs
         and machinery stuck in the rock).
-      - **Cave weather:** *Blackout* (the haze of caves: only your lamp and the neon edges, same
-        3 seconds of view) and *Cave-in* (the storm of caves: dust falls as a warning, then
-        rubble lands on the track with the spikes' hit box, using the lightning's fairness checks).
       - **More caves** only once there are more open zones: about one cave to every two open zones.
         Keep them spaced out, since the surroundings outside change while you're in one.
 - [ ] **[Claude]** Neon Canyon ideas: more track styles (pitched: Skyline rooftops, Pulse Grid,
